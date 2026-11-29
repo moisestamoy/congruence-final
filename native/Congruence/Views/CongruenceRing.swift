@@ -75,10 +75,15 @@ struct CongruenceRing: View {
         percentage <= 0 ? 0 : Double(percentage) / 100
     }
 
+    @Environment(\.colorScheme) private var scheme
+
+    /// Sobre negro, un arco al 20 % todavía brilla; sobre blanco es un gris
+    /// verdoso. En claro los de afuera llevan más cuerpo.
     private var ringSpecs: [(radius: CGFloat, opacity: Double)] {
-        [
-            (Self.baseRadius, level == 1 ? 0.2 : 0.3),
-            (Self.baseRadius - Self.step, level == 1 ? 0.5 : 0.6),
+        let claro = scheme == .light
+        return [
+            (Self.baseRadius, claro ? 0.38 : (level == 1 ? 0.2 : 0.3)),
+            (Self.baseRadius - Self.step, claro ? 0.68 : (level == 1 ? 0.5 : 0.6)),
             (Self.baseRadius - Self.step * 2, 1.0)
         ]
     }

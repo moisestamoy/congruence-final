@@ -75,6 +75,7 @@ struct Sidebar: View {
             Spacer()
 
             appearanceButton
+            lightStyleButton
                 .padding(.bottom, 6)
 
             #if os(macOS)
@@ -117,6 +118,31 @@ struct Sidebar: View {
         .help("Fondo: \(translucency.label) · clic para cambiar")
     }
     #endif
+
+    @AppStorage(LightStyle.key) private var lightStyleRaw = LightStyle.clean.rawValue
+    @Environment(\.colorScheme) private var scheme
+
+    /// Sólo en claro: recorre los tres estilos para compararlos en el momento.
+    @ViewBuilder
+    private var lightStyleButton: some View {
+        if scheme == .light {
+            let estilo = LightStyle(rawValue: lightStyleRaw) ?? .clean
+            Button {
+                withAnimation(.smooth(duration: 0.25)) { lightStyleRaw = estilo.next.rawValue }
+            } label: {
+                Image(systemName: estilo.symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Palette.textMuted)
+                    .frame(width: 30, height: 30)
+                    .background(Palette.fill(0.04), in: RoundedRectangle(cornerRadius: Radius.control))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Palette.hairlineFaint, lineWidth: 1))
+                    .contentTransition(.symbolEffect(.replace))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .help("Modo claro: \(estilo.label) · clic para cambiar")
+        }
+    }
 
     private var appearanceButton: some View {
         Button {
