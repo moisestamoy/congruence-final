@@ -190,11 +190,11 @@ final class TaskStore {
 
     // MARK: - La vista Nota
 
-    /// Las pendientes de un grupo en el orden de la página: primero las que
-    /// ya tienen lugar, después las nuevas por antigüedad.
-    func noteLines(groupId: String?) -> [TodoTask] {
+    /// Las pendientes en el orden de la página: primero las que ya tienen
+    /// lugar, después las nuevas por antigüedad.
+    func noteLines() -> [TodoTask] {
         document.tasks.enumerated()
-            .filter { !$0.element.completed && $0.element.groupId == groupId }
+            .filter { !$0.element.completed }
             .sorted { a, b in
                 switch (a.element.noteOrder, b.element.noteOrder) {
                 case let (x?, y?) where x != y: return x < y
@@ -206,14 +206,14 @@ final class TaskStore {
             .map(\.element)
     }
 
-    /// Escribe una línea nueva justo debajo de `after` (o al final del grupo)
-    /// y devuelve su id. El grupo queda numerado en el orden en que se veía.
+    /// Escribe una línea nueva justo debajo de `after` (o al final) y devuelve
+    /// su id. La página queda numerada en el orden en que se veía.
     @discardableResult
     func insertNoteLine(_ text: String, groupId: String?, after: String?) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         let task = TodoTask(text: text, priority: .normal, deadline: nil, groupId: groupId)
-        var orden = noteLines(groupId: groupId).map(\.id)
+        var orden = noteLines().map(\.id)
         if let after, let i = orden.firstIndex(of: after) { orden.insert(task.id, at: i + 1) }
         else { orden.append(task.id) }
         document.tasks.append(task)

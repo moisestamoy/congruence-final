@@ -1,28 +1,29 @@
 import SwiftUI
 
-/// Las tareas escritas como una nota: un título por grupo y una línea por
-/// tarea. Se escribe, Enter, y se sigue en la línea de abajo. Nada pregunta
-/// el tipo ni el grupo: el grupo es el título bajo el que escribes, y el tipo
-/// se pone después si hace falta.
+/// Las tareas escritas de corrido, como en una nota: una línea por tarea,
+/// Enter, y se sigue en la de abajo. Es una sola lista; el grupo no lo decide
+/// el lugar donde escribes sino tú, con la etiqueta de cada línea o con
+/// "#grupo". Nada pregunta el tipo: se pone después si hace falta.
 ///
 /// Pegar varias líneas (una nota de Apple Notes, por ejemplo) no las mete en
 /// una sola tarea: se leen como lista y se ofrece agregarlas todas.
 struct NotePage: View {
     /// Sube cuando piden escribir (⌘N, el + del teléfono): el cursor va a la
-    /// primera línea nueva.
+    /// línea nueva.
     var writeToken = 0
     var onEdit: (TodoTask) -> Void = { _ in }
 
     @Environment(TaskStore.self) private var store
     @Environment(\.isCompact) private var isCompact
 
-    /// Qué línea tiene el cursor: el id de una tarea, o la línea nueva de un
-    /// grupo (ver `Slot`).
+    /// Qué línea tiene el cursor: el id de una tarea, o una línea nueva.
     @FocusState private var focus: String?
     /// Enter en medio de la lista abre una línea nueva justo debajo.
     @State private var gap: Gap?
     @State private var pasted: PastedNote?
-    @State private var newGroup = ""
+    /// El grupo de lo próximo que escribas. Se queda hasta que lo cambies:
+    /// varias seguidas del mismo negocio no piden elegirlo cada vez.
+    @AppStorage("tasks.note.group") private var nextGroup = ""
 
     struct Gap: Equatable {
         var groupId: String?
@@ -32,32 +33,50 @@ struct NotePage: View {
     struct PastedNote: Identifiable {
         let id = UUID()
         var sections: [NoteImport.Section]
-        /// Dónde se pegó: lo que no trae título va a ese grupo.
+        /// Lo que no trae título va al grupo que tenías puesto.
         var groupId: String?
     }
 
-    /// Los nombres de foco de las líneas nuevas.
     enum Slot {
-        static func end(_ groupId: String?) -> String { "nueva|\(groupId ?? "")" }
-        static func gap(_ g: Gap) -> String { "hueco|\(g.groupId ?? "")|\(g.after)" }
+        static let end = "nueva"
+        static func gap(_ g: Gap) -> String { "hueco|\(g.after)" }
+    }
+
+    private var nextGroupId: String? {
+        store.group(nextGroup.isEmpty ? nil : nextGroup)?.id
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            ForEach(store.document.groups) { group in
-                section(title: group.name, color: Color.tint(group.color), groupId: group.id)
+        let lines = store.noteLines()
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(lines) { task in
+                NoteLine(task: task, focus: $focus,
+                         onReturn: { openGap(after: task) },
+                         onDeleteEmpty: { remove(task, in: lines) },
+                         onMove: { move(from: task.id, by: $0, in: lines) },
+                         onPaste: { paste($0, groupId: task.groupId) },
+                         onEdit: { onEdit(task) })
+                if let g = gap, g.after == task.id {
+                    NewNoteLine(placeholder: "", slot: Slot.gap(g), focus: $focus,
+                                onCommit: { add($0, groupId: g.groupId, after: g.after, keepWriting: true) },
+                                onPaste: { paste($0, groupId: g.groupId) })
+                        .transition(.opacity)
+                }
             }
-            section(title: "Sin grupo", color: Palette.textFaint, groupId: nil)
 
-            newGroupField
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                NewNoteLine(placeholder: lines.isEmpty ? "Escribe una tarea y pulsa Enter" : "Otra tarea…",
+                            slot: Slot.end, focus: $focus,
+                            onCommit: { add($0, groupId: nextGroupId, after: nil, keepWriting: false) },
+                            onPaste: { paste($0, groupId: nextGroupId) })
+                GroupChoice(groupId: nextGroupId, emptyLabel: "Grupo") { nextGroup = $0 ?? "" }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(item: $pasted) { nota in
             PastedNoteSheet(note: nota)
         }
-        .onChange(of: writeToken) {
-            focus = Slot.end(store.document.groups.first?.id)
-        }
+        .onChange(of: writeToken) { focus = Slot.end }
         .onChange(of: focus) { _, nuevo in
             // El hueco se cierra solo cuando el cursor se va a otra parte.
             if let g = gap, nuevo != Slot.gap(g) {
@@ -66,90 +85,27 @@ struct NotePage: View {
         }
     }
 
-    // MARK: - Un grupo
-
-    private func section(title: String, color: Color, groupId: String?) -> some View {
-        let lines = store.noteLines(groupId: groupId)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                Circle().fill(color).frame(width: 6, height: 6)
-                Text(title)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(groupId == nil ? Palette.textMuted : Palette.text)
-                if !lines.isEmpty {
-                    Text("\(lines.count)")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Palette.textFaint)
-                }
-            }
-            .padding(.bottom, 6)
-            .accessibilityAddTraits(.isHeader)
-
-            ForEach(lines) { task in
-                NoteLine(task: task, focus: $focus,
-                         onReturn: { openGap(after: task.id, groupId: groupId) },
-                         onDeleteEmpty: { remove(task, in: lines) },
-                         onMove: { move(from: task.id, by: $0, groupId: groupId) },
-                         onPaste: { paste($0, groupId: groupId) },
-                         onEdit: { onEdit(task) })
-                if let g = gap, g.after == task.id {
-                    NewNoteLine(placeholder: "", slot: Slot.gap(g), focus: $focus,
-                                onCommit: { add($0, groupId: groupId, after: g.after, keepWriting: true) },
-                                onPaste: { paste($0, groupId: groupId) })
-                        .transition(.opacity)
-                }
-            }
-
-            NewNoteLine(placeholder: lines.isEmpty ? "Escribe una tarea…" : "",
-                        slot: Slot.end(groupId), focus: $focus,
-                        onCommit: { add($0, groupId: groupId, after: nil, keepWriting: false) },
-                        onPaste: { paste($0, groupId: groupId) })
-        }
-    }
-
-    /// Un título nuevo al pie de la página: escribirlo y Enter crea el grupo.
-    private var newGroupField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "plus")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Palette.textFaint)
-                .frame(width: 6)
-            TextField("", text: $newGroup, prompt: Text("Nuevo grupo").foregroundStyle(Palette.textFaint))
-                .textFieldStyle(.plain)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.text)
-                .onSubmit {
-                    let usados = Set(store.document.groups.map(\.color))
-                    let color = TasksDocument.groupPalette.first { !usados.contains($0) } ?? TasksDocument.groupPalette[0]
-                    if let id = store.addGroup(name: newGroup, color: color) {
-                        newGroup = ""
-                        focus = Slot.end(id)
-                    }
-                }
-        }
-        .padding(.top, 4)
-    }
-
     // MARK: - Lo que hacen las teclas
 
-    private func openGap(after id: String, groupId: String?) {
-        let g = Gap(groupId: groupId, after: id)
+    /// La línea que se abre debajo hereda el grupo de la de arriba: es lo que
+    /// venías escribiendo.
+    private func openGap(after task: TodoTask) {
+        let g = Gap(groupId: task.groupId, after: task.id)
         withAnimation(.smooth(duration: 0.18)) { gap = g }
         // El campo todavía no existe en este paso: el foco va en el siguiente.
         DispatchQueue.main.async { focus = Slot.gap(g) }
     }
 
     private func add(_ raw: String, groupId: String?, after: String?, keepWriting: Bool) {
-        // "#grupo" manda la línea a ese grupo, igual que en el resto de la app.
+        // "#grupo" pone la línea en ese grupo, igual que en el resto de la app.
         let (text, tagged) = store.resolveHashtags(raw)
-        let destino = tagged ?? groupId
-        guard let id = store.insertNoteLine(text, groupId: destino, after: tagged == nil ? after : nil) else {
+        guard let id = store.insertNoteLine(text, groupId: tagged ?? groupId, after: after) else {
             // Enter en una línea vacía del medio la cierra, como en una nota.
             if keepWriting { gap = nil; focus = after }
             return
         }
-        if keepWriting, tagged == nil {
-            let g = Gap(groupId: groupId, after: id)
+        if keepWriting {
+            let g = Gap(groupId: tagged ?? groupId, after: id)
             gap = g
             DispatchQueue.main.async { focus = Slot.gap(g) }
         }
@@ -157,18 +113,14 @@ struct NotePage: View {
 
     private func remove(_ task: TodoTask, in lines: [TodoTask]) {
         let i = lines.firstIndex { $0.id == task.id } ?? 0
-        let destino = i > 0 ? lines[i - 1].id : Slot.end(task.groupId)
+        let destino = i > 0 ? lines[i - 1].id : Slot.end
         store.removeTask(task.id)
         focus = destino
     }
 
-    /// Flecha arriba y abajo recorren la página entera, de grupo en grupo.
-    private func move(from id: String, by step: Int, groupId: String?) {
-        var orden: [String] = []
-        for g in store.document.groups.map({ Optional($0.id) }) + [nil] {
-            orden += store.noteLines(groupId: g).map(\.id)
-            orden.append(Slot.end(g))
-        }
+    /// Flecha arriba y abajo recorren la lista; la última baja a la línea nueva.
+    private func move(from id: String, by step: Int, in lines: [TodoTask]) {
+        let orden = lines.map(\.id) + [Slot.end]
         guard let i = orden.firstIndex(of: id), orden.indices.contains(i + step) else { return }
         focus = orden[i + step]
     }
@@ -177,6 +129,49 @@ struct NotePage: View {
         let sections = NoteImport.parse(text, knownGroups: store.document.groups.map(\.name))
         guard !sections.isEmpty else { return }
         pasted = PastedNote(sections: sections, groupId: groupId)
+    }
+}
+
+/// La etiqueta de grupo de una línea. Tocarla lo cambia.
+private struct GroupChoice: View {
+    let groupId: String?
+    var emptyLabel = "Grupo"
+    /// Sin grupo, la etiqueta sólo aparece al pasar el ratón: una línea
+    /// suelta no tiene por qué llevar nada colgado.
+    var showsEmpty = true
+    let onPick: (String?) -> Void
+
+    @Environment(TaskStore.self) private var store
+
+    var body: some View {
+        let group = store.group(groupId)
+        Menu {
+            ForEach(store.document.groups) { g in
+                Button(g.name) { onPick(g.id) }
+            }
+            Divider()
+            Button("Sin grupo") { onPick(nil) }
+        } label: {
+            if let group {
+                GroupTag(group: group)
+            } else {
+                Text(emptyLabel)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Palette.textFaint)
+                    .padding(.horizontal, 7)
+                    .frame(height: 18)
+                    .overlay(Capsule().stroke(Palette.hairline, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+                    .opacity(showsEmpty ? 1 : 0)
+            }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        #endif
+        .fixedSize()
+        .help(group == nil ? "Ponerle grupo" : "Cambiar de grupo")
+        .accessibilityLabel(group.map { "Grupo \($0.name)" } ?? "Sin grupo")
     }
 }
 
@@ -285,6 +280,9 @@ private struct NoteLine: View {
                 .foregroundStyle(vencida ? Palette.negative : Palette.textFaint)
                 .fixedSize()
         }
+        GroupChoice(groupId: task.groupId, showsEmpty: hovering || isCompact || isFocused) { nuevo in
+            store.setGroup(nuevo, for: [task.id])
+        }
         if hovering || isCompact {
             Button(action: onEdit) {
                 Image(systemName: "ellipsis")
@@ -320,7 +318,7 @@ private struct NoteLine: View {
         guard text != task.text || tagged != nil else { return }
         store.modify(task.id) {
             $0.text = text
-            if let tagged { $0.groupId = tagged; $0.noteOrder = nil }
+            if let tagged { $0.groupId = tagged }
         }
         draft = text
     }
