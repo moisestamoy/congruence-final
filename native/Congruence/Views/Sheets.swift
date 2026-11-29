@@ -1,7 +1,11 @@
 import SwiftUI
 
 /// Paleta de los hábitos — la misma que ofrece la web.
-private let habitColors = ["#fbbf24", "#34d399", "#60a5fa", "#f472b6", "#a78bfa", "#fb7185", "#2dd4bf"]
+private let habitColors = [
+    "#fbbf24", "#34d399", "#60a5fa", "#f472b6", "#a78bfa", "#fb7185", "#2dd4bf",
+    // Segunda fila: los mismos tonos del resto de la app, para no repetir color entre hábitos.
+    "#fb923c", "#a3e635", "#22d3ee", "#818cf8", "#e879f9", "#f87171", "#e5e7eb"
+]
 private let habitIcons = ["💪", "⭐", "📚", "🥑", "🧠", "🌱", "🎸", "🏃", "💧", "🧘"]
 
 /// Crear y editar usan la misma hoja: si `existing` viene, se precarga y se
@@ -115,7 +119,8 @@ struct HabitEditorSheet: View {
                 }
 
                 section("Color") {
-                    HStack(spacing: isCompact ? 14 : 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(isCompact ? 30 : 20), spacing: isCompact ? 14 : 10), count: 7),
+                              alignment: .leading, spacing: isCompact ? 14 : 12) {
                         ForEach(habitColors, id: \.self) { option in
                             Button { color = option } label: {
                                 Circle()
@@ -130,9 +135,11 @@ struct HabitEditorSheet: View {
                                     .contentShape(Circle())
                             }
                             .buttonStyle(.pressable)
+                            .accessibilityLabel("Color")
+                            .accessibilityAddTraits(color == option ? .isSelected : [])
                         }
-                        Spacer()
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     // El anillo del elegido sobresale: sin este margen se
                     // cortaba contra el borde izquierdo.
                     .padding(.leading, 5)
