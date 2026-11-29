@@ -146,8 +146,12 @@ struct TodayView: View {
                             )
                     }
 
+                    // Ancho exacto: la caja del anillo es más grande que el anillo
+                    // dibujado, y con un ancho flexible desbordaba y empujaba la
+                    // columna de hábitos fuera de la ventana.
                     ringHero(size: ringSize)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(width: ringW)
+                        .frame(maxHeight: .infinity)
 
                     // En vista dividida el panel respira más; en central se
                     // mantiene angosto para no comerle lugar al anillo.
