@@ -46,6 +46,18 @@ struct CongruenceApp: App {
                     await sync.refresh()
                     HabitReminder.reschedule(habits: store)
                 }
+                #if os(macOS)
+                // En la Mac `scenePhase` casi no cambia: volver a la ventana
+                // desde otra app no lo mueve, y lo borrado en otro lado seguía
+                // en pantalla hasta reabrir. Se baja al volver y cada minuto.
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task { await sync.refresh() }
+                }
+                .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
+                    guard NSApplication.shared.isActive else { return }
+                    Task { await sync.refresh() }
+                }
+                #endif
                 // Igual que la web al volver a la pestaña: al volver a la app, baja.
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {

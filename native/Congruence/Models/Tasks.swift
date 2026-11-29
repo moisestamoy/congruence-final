@@ -73,10 +73,25 @@ enum TaskTier: String, CaseIterable, Hashable {
 
 /// Las dos formas de ver las tareas.
 enum TaskLayout: String, CaseIterable, Hashable {
+    /// Como una nota: un título por grupo y una línea por tarea.
+    case note
     case list, board
 
-    var label: String { self == .list ? "Lista" : "Tablero" }
-    var symbol: String { self == .list ? "list.bullet" : "rectangle.split.3x1" }
+    var label: String {
+        switch self {
+        case .note:  return "Nota"
+        case .list:  return "Lista"
+        case .board: return "Tablero"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .note:  return "text.alignleft"
+        case .list:  return "list.bullet"
+        case .board: return "rectangle.split.3x1"
+        }
+    }
 }
 
 /// Las tres columnas del tablero.
@@ -275,6 +290,13 @@ struct TodoTask: JSONRecord, Identifiable {
     var sort: Double? {
         get { double("sort") }
         set { set("sort", newValue.map(JSONValue.number) ?? .null) }
+    }
+
+    /// El lugar de la línea dentro de su grupo en la vista Nota. Es propio de
+    /// esa vista: `sort` es del tablero y ordena columnas enteras.
+    var noteOrder: Double? {
+        get { double("noteOrder") }
+        set { set("noteOrder", newValue.map(JSONValue.number) ?? .null) }
     }
 
     var column: TaskColumn {

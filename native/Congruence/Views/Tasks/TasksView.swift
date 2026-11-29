@@ -24,7 +24,7 @@ struct TasksView: View {
     @State private var onlyPriority = false
     @State private var showingDoneToday = false
     /// Lista o tablero. Es una segunda vista de lo mismo, no otra sección.
-    @AppStorage("tasksLayout") private var layoutRaw = TaskLayout.list.rawValue
+    @AppStorage("tasksLayout") private var layoutRaw = TaskLayout.note.rawValue
     /// El día que estás mirando en el Diario.
     @State private var diaryDay = HabitDay.current()
     /// Hacia dónde gira la hoja al cambiar de día.
@@ -61,6 +61,9 @@ struct TasksView: View {
     /// ⇧⌘D: el campo que se abra ahora empieza dictando.
     @State private var dictateNext = false
     @Environment(\.phonePlus) private var phonePlus
+    /// Sube cuando algo pide escribir una tarea estando en la vista Nota: el
+    /// cursor va a la línea nueva en vez de abrir el campo de la lista.
+    @State private var noteWriteToken = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -82,6 +85,22 @@ struct TasksView: View {
                                 onEdit: { editing = $0 },
                                 onCompose: { compose($0) })
                 }
+            } else if tab == .tareas && layout == .note {
+                // Una página para escribir: sin filtros ni compositor.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        // El dictado usa el mismo campo que en la lista.
+                        if composing != nil {
+                            TaskComposer(column: composing ?? .pending, composing: $composing)
+                        }
+                        NotePage(writeToken: noteWriteToken, onEdit: { editing = $0 })
+                    }
+                        .padding(.vertical, 28)
+                        .frame(maxWidth: 672, alignment: .leading)
+                        .padding(.horizontal, sideMargin)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.interactively)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -118,8 +137,21 @@ struct TasksView: View {
         // se mantuvo pulsado.
         .onChange(of: phonePlus.tick) {
             tab = .tareas
+            if layout == .note && !phonePlus.dictate {
+                noteWriteToken += 1
+                return
+            }
             dictateNext = phonePlus.dictate
             withAnimation(.smooth(duration: 0.2)) { composing = .pending }
+        }
+        .onAppear {
+            // La vista Nota llegó después: quien ya había elegido lista o
+            // tablero la ve una vez, y de ahí en más manda su elección.
+            let visto = "tasksLayout.noteIntroduced"
+            if !UserDefaults.standard.bool(forKey: visto) {
+                UserDefaults.standard.set(true, forKey: visto)
+                layoutRaw = TaskLayout.note.rawValue
+            }
         }
         .overlay(alignment: .bottom) {
             if selection.isActive && focused == nil {
@@ -161,7 +193,10 @@ struct TasksView: View {
         }
         #endif
         .background {
-            Button("") { tab = .tareas; compose(.pending) }
+            Button("") {
+                tab = .tareas
+                if layout == .note { noteWriteToken += 1 } else { compose(.pending) }
+            }
                 .keyboardShortcut("n", modifiers: .command)
                 .opacity(0)
             Button("") { tab = .tareas; openSearch() }
@@ -218,7 +253,7 @@ struct TasksView: View {
         .padding(.bottom, 18)
     }
 
-    private var layout: TaskLayout { TaskLayout(rawValue: layoutRaw) ?? .list }
+    private var layout: TaskLayout { TaskLayout(rawValue: layoutRaw) ?? .note }
 
     /// Las tareas en el orden en que se ven, para que Mayús-clic elija un
     /// tramo y "Todas" elija sólo lo que tienes delante.
@@ -243,7 +278,7 @@ struct TasksView: View {
     /// con aire; en el teléfono sin esto el texto tocaría el borde.
     private var sideMargin: CGFloat { isCompact ? 18 : 28 }
 
-    /// Lista o tablero. Dos iconos, no dos palabras: es un cambio de forma,
+    /// Nota, lista o tablero. Iconos, no palabras: es un cambio de forma,
     /// no una sección nueva.
     private var layoutSwitch: some View {
         HStack(spacing: 2) {

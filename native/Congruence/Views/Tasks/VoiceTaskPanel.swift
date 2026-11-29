@@ -235,9 +235,15 @@ struct VoiceTaskPanel: View {
         guard !validos.isEmpty else { return }
         SoundEffects.shared.play(.bell, enabled: store.document.soundEnabled)
         withAnimation(.smooth(duration: 0.3)) {
-            for d in validos {
-                store.addTask(text: d.text, priority: .normal, deadline: d.deadline,
-                              groupId: d.groupId, column: column, tier: d.tier)
+            if column == .done {
+                for d in validos {
+                    store.addTask(text: d.text, priority: .normal, deadline: d.deadline,
+                                  groupId: d.groupId, column: column, tier: d.tier)
+                }
+            } else {
+                // Todas en un solo guardado.
+                store.addTasks(validos.map { (text: $0.text, groupId: $0.groupId, tier: $0.tier, deadline: $0.deadline) },
+                               column: column)
             }
         }
         onClose()

@@ -170,6 +170,61 @@ final class TaskStore {
         commit()
     }
 
+    /// Varias de una vez, en un solo guardado: pegar una nota o dictar una
+    /// lista no deben disparar veinte escrituras y veinte subidas.
+    func addTasks(_ nuevas: [(text: String, groupId: String?, tier: TaskTier?, deadline: String?)],
+                  column: TaskColumn = .pending) {
+        var agregadas = 0
+        for n in nuevas {
+            let text = n.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            var task = TodoTask(text: text, priority: .normal, deadline: n.deadline, groupId: n.groupId)
+            if let tier = n.tier { task.tier = tier }
+            if column == .doing { task.inProgress = true }
+            // Mismo milisegundo para todas: el orden lo da el lugar en la lista.
+            document.tasks.append(task)
+            agregadas += 1
+        }
+        if agregadas > 0 { commit() }
+    }
+
+    // MARK: - La vista Nota
+
+    /// Las pendientes de un grupo en el orden de la página: primero las que
+    /// ya tienen lugar, después las nuevas por antigüedad.
+    func noteLines(groupId: String?) -> [TodoTask] {
+        document.tasks.enumerated()
+            .filter { !$0.element.completed && $0.element.groupId == groupId }
+            .sorted { a, b in
+                switch (a.element.noteOrder, b.element.noteOrder) {
+                case let (x?, y?) where x != y: return x < y
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return a.offset < b.offset
+                }
+            }
+            .map(\.element)
+    }
+
+    /// Escribe una línea nueva justo debajo de `after` (o al final del grupo)
+    /// y devuelve su id. El grupo queda numerado en el orden en que se veía.
+    @discardableResult
+    func insertNoteLine(_ text: String, groupId: String?, after: String?) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let task = TodoTask(text: text, priority: .normal, deadline: nil, groupId: groupId)
+        var orden = noteLines(groupId: groupId).map(\.id)
+        if let after, let i = orden.firstIndex(of: after) { orden.insert(task.id, at: i + 1) }
+        else { orden.append(task.id) }
+        document.tasks.append(task)
+        for (posicion, id) in orden.enumerated() {
+            guard let i = document.tasks.firstIndex(where: { $0.id == id }) else { continue }
+            document.tasks[i].noteOrder = Double(posicion)
+        }
+        commit()
+        return task.id
+    }
+
     func toggleTask(_ id: String) {
         guard let i = document.tasks.firstIndex(where: { $0.id == id }) else { return }
         let nowDone = !document.tasks[i].completed

@@ -127,17 +127,20 @@ final class SyncService {
         self.pillars = pillars
         self.auth = auth
         self.status = auth.isSignedIn ? .syncing : .signedOut
-        habits.onLocalChange = { [weak self] in
-            Task { @MainActor in self?.habitsChanged() }
-        }
-        finances.onLocalChange = { [weak self] in
-            Task { @MainActor in self?.financesChanged() }
-        }
-        tasks.onLocalChange = { [weak self] in
-            Task { @MainActor in self?.tasksChanged() }
-        }
-        pillars.onLocalChange = { [weak self] in
-            Task { @MainActor in self?.pillarsChanged() }
+        habits.onLocalChange = { [weak self] in Self.onMain { self?.habitsChanged() } }
+        finances.onLocalChange = { [weak self] in Self.onMain { self?.financesChanged() } }
+        tasks.onLocalChange = { [weak self] in Self.onMain { self?.tasksChanged() } }
+        pillars.onLocalChange = { [weak self] in Self.onMain { self?.pillarsChanged() } }
+    }
+
+    /// Los stores avisan desde la interfaz, o sea desde el hilo principal: ahí
+    /// el aviso corre en el acto. Con un salto de por medio, una bajada que ya
+    /// venía en camino podía ver "nada pendiente" y pisar lo recién escrito.
+    nonisolated private static func onMain(_ work: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { work() }
+        } else {
+            Task { @MainActor in work() }
         }
     }
 
