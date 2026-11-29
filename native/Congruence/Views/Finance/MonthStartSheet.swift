@@ -77,6 +77,9 @@ struct MonthStartSheet: View {
     @State private var step = 0
     @State private var forward = true
     @State private var balance = ""
+    /// Con bancos, el saldo con el que empiezas es la suma de sus filas.
+    @State private var splitting = false
+    @State private var accounts: [AccountRow] = []
     @State private var budget = ""
     @State private var incomes: [Line] = [Line(name: "Sueldo")]
     @State private var fixed: [Line] = [Line(name: "Arriendo")]
@@ -179,7 +182,32 @@ struct MonthStartSheet: View {
                  : "Lo que tienes ahora en tus cuentas, sumado. Es el punto de partida de todo lo demás.")
                 .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                 .fixedSize(horizontal: false, vertical: true)
-            DarkField(placeholder: "Saldo", text: $balance)
+            if splitting {
+                ScrollView {
+                    AccountsEditor(rows: $accounts, doc: store.document)
+                }
+                .frame(maxHeight: 150)
+                Button("Usar un solo saldo") {
+                    withAnimation(.smooth(duration: 0.2)) { splitting = false }
+                }
+                .buttonStyle(.pressable)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.textFaint)
+            } else {
+                DarkField(placeholder: "Saldo", text: $balance)
+                Button("Separar por bancos") {
+                    if accounts.isEmpty {
+                        accounts = store.document.config.accounts.map {
+                            AccountRow(accountId: $0.id, name: $0.name, amount: "")
+                        }
+                        if accounts.isEmpty { accounts = [AccountRow(), AccountRow()] }
+                    }
+                    withAnimation(.smooth(duration: 0.2)) { splitting = true }
+                }
+                .buttonStyle(.pressable)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(FinPalette.accent)
+            }
         }
     }
 
@@ -272,9 +300,15 @@ struct MonthStartSheet: View {
 
     private func finish() {
         let lineas = incomes.map { ($0, FlowType.income) } + fixed.map { ($0, FlowType.expense) }
+        let bancos = splitting ? accounts.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty } : []
+        if !bancos.isEmpty {
+            // Los saldos son los del día 1 si el mes todavía no empezó; si no, los de hoy.
+            let dia = isFuture ? FinanceEngine.key(target.year, target.month, 1) : FinDate.todayKey()
+            store.setAccounts(bancos.map { (id: $0.accountId, name: $0.name, balance: $0.value ?? 0) }, asOf: dia)
+        }
         store.startMonth(
             year: target.year, month: target.month,
-            balance: number(balance),
+            balance: bancos.isEmpty ? number(balance) : AccountRow.total(bancos),
             budget: number(budget) ?? store.document.config.monthlyFixedBudget,
             lines: lineas.compactMap { l, tipo in
                 guard let monto = number(l.amount), monto > 0 else { return nil }

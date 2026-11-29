@@ -19,6 +19,8 @@ struct DayTransaction: Identifiable, Hashable {
     /// Fecha original del movimiento. En un recurrente es el primer mes, no el
     /// día que estás mirando.
     let date: String
+    /// El banco, si lo tiene.
+    var account: String? = nil
 }
 
 @Observable
@@ -109,11 +111,12 @@ final class FinanceStore {
         let events = FinanceEngine.events(document.events, on: dateStr).map {
             DayTransaction(id: $0.id, source: .event, type: $0.type, amount: $0.amount,
                            category: $0.category, note: $0.note, isRecurring: $0.isRecurring,
-                           date: $0.date)
+                           date: $0.date, account: $0.account)
         }
         let real = document.realExpenses.filter { $0.date == dateStr }.map {
             DayTransaction(id: $0.id, source: .realExpense, type: .expense, amount: $0.amount,
-                           category: $0.category, note: $0.note, isRecurring: false, date: $0.date)
+                           category: $0.category, note: $0.note, isRecurring: false, date: $0.date,
+                           account: $0.account)
         }
         return events + real
     }
@@ -123,25 +126,60 @@ final class FinanceStore {
     /// Los ingresos y todo lo recurrente van a `events` (así el motor los repite
     /// cada mes); un gasto puntual va a `realExpenses`.
     func add(date: String, type: FlowType, amount: Double, category: String,
-             isRecurring: Bool, note: String?) {
+             isRecurring: Bool, note: String?, account: String? = nil) {
         let note = note?.isEmpty == true ? nil : note
         if type == .income || isRecurring {
             var events = document.events
-            events.append(FinancialEvent(date: date, type: type, amount: amount,
-                                         category: category, isRecurring: isRecurring, note: note))
+            var event = FinancialEvent(date: date, type: type, amount: amount,
+                                       category: category, isRecurring: isRecurring, note: note)
+            event.account = account
+            events.append(event)
             document.events = events
         } else {
             var real = document.realExpenses
-            real.append(DailyRealExpense(date: date, amount: amount,
+            var gasto = DailyRealExpense(date: date, amount: amount,
                                          category: category.isEmpty ? "📦 Otros" : category,
-                                         note: note))
+                                         note: note)
+            gasto.account = account
+            real.append(gasto)
             document.realExpenses = real
         }
         commit()
     }
 
+    // MARK: - Bancos
+
+    /// Guarda tus bancos con el saldo que escribiste para el día `asOf`.
+    ///
+    /// Lo escrito es el saldo de ese día, no el de cuando empezaron a contar
+    /// los movimientos: por eso a cada uno se le descuenta lo que ya entró y
+    /// salió, y el saldo de hoy vuelve a dar exactamente lo que pusiste.
+    func setAccounts(_ filas: [(id: String?, name: String, balance: Double)], asOf: String,
+                     today: String = FinDate.todayKey()) {
+        var config = document.config
+        let validas = filas.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard !validas.isEmpty else {
+            config.accounts = []
+            config.accountsSince = nil
+            document.config = config
+            commit()
+            return
+        }
+        // Un saldo fechado en el futuro reinicia la cuenta desde ese día.
+        let desde = asOf > today ? asOf : (config.accountsSince.flatMap { $0 <= today ? $0 : nil } ?? asOf)
+        let net = FinanceEngine.accountNet(doc: document, from: desde, to: today)
+        config.accounts = validas.map { fila in
+            let id = fila.id ?? UUID().uuidString
+            return BankAccount(id: id, name: fila.name.trimmingCharacters(in: .whitespaces),
+                               balance: fila.balance - (net[id] ?? 0))
+        }
+        config.accountsSince = desde
+        document.config = config
+        commit()
+    }
+
     func update(_ tx: DayTransaction, date: String, type: FlowType, amount: Double,
-                category: String, isRecurring: Bool, note: String?) {
+                category: String, isRecurring: Bool, note: String?, account: String? = nil) {
         let note = note?.isEmpty == true ? nil : note
         switch tx.source {
         case .event:
@@ -153,6 +191,7 @@ final class FinanceStore {
             events[i].category = category
             events[i].isRecurring = isRecurring
             events[i].note = note
+            events[i].account = account
             document.events = events
 
         case .realExpense:
@@ -168,6 +207,7 @@ final class FinanceStore {
                 event.raw = moved.raw.merging(event.raw) { _, new in new }
                 event.raw.removeValue(forKey: "note")
                 event.note = note
+                event.account = account
                 events.append(event)
                 document.events = events
                 document.realExpenses = real
@@ -177,6 +217,7 @@ final class FinanceStore {
                 real[i].amount = amount
                 real[i].category = category
                 real[i].note = note
+                real[i].account = account
                 document.realExpenses = real
             }
         }

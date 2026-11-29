@@ -18,6 +18,7 @@ struct FinancesView: View {
     @AppStorage("fin.alerts.seen") private var seenAlerts = 0
     @State private var bellBounce = 0
     @State private var startingMonth = false
+    @State private var editingAccounts = false
     /// El día para el que "Sí, anotar" abrió un gasto.
     @State private var addingOn: String?
 
@@ -41,7 +42,8 @@ struct FinancesView: View {
                 AllowanceStrip(doc: doc)
                 MetricCards(doc: doc, stats: viewed,
                             onSetBalance: { store.setCurrentBalance($0) },
-                            onOpenGoals: { showingGoals = true })
+                            onOpenGoals: { showingGoals = true },
+                            onEditAccounts: { editingAccounts = true })
                 controlBar
 
                 LazyVGrid(columns: grid(560), spacing: 22) {
@@ -88,6 +90,7 @@ struct FinancesView: View {
         }
         .sheet(isPresented: $showingGoals) { SavingsGoalsSheet() }
         .sheet(isPresented: $startingMonth) { MonthStartSheet() }
+        .sheet(isPresented: $editingAccounts) { AccountsSheet() }
         #if DEBUG
         // open Congruence.app --args -debugOpenGoals YES
         .onAppear {
@@ -322,6 +325,7 @@ struct MetricCards: View {
     let stats: FinanceEngine.MonthStats
     let onSetBalance: (Double) -> Void
     var onOpenGoals: () -> Void = {}
+    var onEditAccounts: () -> Void = {}
 
     @State private var editingBalance = false
     @State private var draft = ""
@@ -477,6 +481,9 @@ struct MetricCards: View {
                         .help("Corrige tu saldo real de hoy")
                     }
                 }
+
+                // Cada banco con su saldo de hoy; o la invitación a separarlos.
+                AccountBalancesList(doc: doc, onEdit: onEditAccounts)
 
                 if doc.monthlyGoal > 0 {
                     let reached = stats.net >= doc.monthlyGoal

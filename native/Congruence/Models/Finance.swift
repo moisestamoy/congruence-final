@@ -27,6 +27,8 @@ struct FinancialEvent: JSONRecord, Identifiable {
     var category: String { get { string("category") ?? "" } set { set("category", .string(newValue)) } }
     var isRecurring: Bool { get { bool("isRecurring") ?? false } set { set("isRecurring", .bool(newValue)) } }
     var note: String? { get { string("note") } set { set("note", .from(newValue)) } }
+    /// De qué banco salió o a cuál entró (id de `BankAccount`). Opcional.
+    var account: String? { get { string("account") } set { set("account", .from(newValue)) } }
 }
 
 /// `DailyRealExpense` de la web: el gasto real que registraste.
@@ -46,6 +48,8 @@ struct DailyRealExpense: JSONRecord, Identifiable {
     var amount: Double { get { double("amount") ?? 0 } set { set("amount", .number(newValue)) } }
     var category: String { get { string("category") ?? "" } set { set("category", .string(newValue)) } }
     var note: String? { get { string("note") } set { set("note", .from(newValue)) } }
+    /// De qué banco salió o a cuál entró (id de `BankAccount`). Opcional.
+    var account: String? { get { string("account") } set { set("account", .from(newValue)) } }
 }
 
 /// `DailyOverride`: el presupuesto diario ajustado a mano para un día.
@@ -89,10 +93,40 @@ struct SavingsEntry: JSONRecord, Identifiable {
     }
 }
 
+/// Un banco o cuenta donde está parte de tu plata.
+struct BankAccount: JSONRecord, Identifiable {
+    var raw: [String: JSONValue]
+    init(raw: [String: JSONValue]) { self.raw = raw }
+
+    init(id: String = UUID().uuidString, name: String, balance: Double) {
+        raw = [:]
+        self.id = id; self.name = name; self.balance = balance
+    }
+
+    var id: String { get { string("id") ?? "" } set { set("id", .string(newValue)) } }
+    var name: String { get { string("name") ?? "" } set { set("name", .string(newValue)) } }
+    /// Lo que había en la cuenta el día `accountsSince`. El saldo de hoy sale
+    /// de sumarle lo que entró y restarle lo que salió desde entonces.
+    var balance: Double { get { double("balance") ?? 0 } set { set("balance", .number(newValue)) } }
+}
+
 /// `FinancialConfig` de la web.
 struct FinancialConfig: JSONRecord {
     var raw: [String: JSONValue]
     init(raw: [String: JSONValue]) { self.raw = raw }
+
+    /// Tus bancos, si separas el saldo. Vive dentro de `config` a propósito:
+    /// la web conserva lo que no conoce acá adentro, pero al guardar descarta
+    /// las claves nuevas de primer nivel del documento.
+    var accounts: [BankAccount] {
+        get { [BankAccount](json: raw["accounts"]) }
+        set { raw["accounts"] = newValue.isEmpty ? nil : newValue.json }
+    }
+    /// Desde qué día (AAAA-MM-DD) cuentan los movimientos sobre `balance`.
+    var accountsSince: String? {
+        get { string("accountsSince") }
+        set { set("accountsSince", .from(newValue)) }
+    }
 
     var initialBalance: Double {
         get { double("initialBalance") ?? 0 }

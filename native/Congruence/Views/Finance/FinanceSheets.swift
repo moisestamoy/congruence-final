@@ -142,7 +142,10 @@ struct TransactionSheet: View {
     @State private var category: String
     @State private var note: String
     @State private var isRecurring: Bool
+    @State private var account: String?
     @State private var confirmingDelete = false
+    /// El último banco usado: lo normal es pagar casi todo con el mismo.
+    @AppStorage("fin.lastAccount") private var lastAccount = ""
 
     init(mode: Mode) {
         self.mode = mode
@@ -154,6 +157,7 @@ struct TransactionSheet: View {
             _category = State(initialValue: "")
             _note = State(initialValue: "")
             _isRecurring = State(initialValue: false)
+            _account = State(initialValue: UserDefaults.standard.string(forKey: "fin.lastAccount").flatMap { $0.isEmpty ? nil : $0 })
         case .edit(let tx, _):
             _type = State(initialValue: tx.type)
             _date = State(initialValue: FinDate.date(tx.date))
@@ -161,6 +165,7 @@ struct TransactionSheet: View {
             _category = State(initialValue: tx.category)
             _note = State(initialValue: tx.note ?? "")
             _isRecurring = State(initialValue: tx.isRecurring)
+            _account = State(initialValue: tx.account)
         }
     }
 
@@ -250,6 +255,21 @@ struct TransactionSheet: View {
                     }
                 }
                 .frame(maxHeight: 150)
+            }
+
+            let cuentas = store.document.config.accounts
+            if !cuentas.isEmpty {
+                field(type == .income ? "Entra a" : "Sale de") {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(cuentas) { c in
+                                Chip(label: c.name, isSelected: account == c.id, tint: tint) { account = c.id }
+                            }
+                            Chip(label: "Sin cuenta", isSelected: selectedAccount == nil, tint: tint) { account = nil }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
             }
 
             field("Descripción (opcional)") {
@@ -348,17 +368,23 @@ struct TransactionSheet: View {
         .animation(.smooth(duration: 0.2), value: isRecurring)
     }
 
+    /// La cuenta elegida, si todavía existe. Una que borraste no se arrastra.
+    private var selectedAccount: String? {
+        account.flatMap { id in store.document.config.accounts.contains { $0.id == id } ? id : nil }
+    }
+
     private func save() {
         guard let amount else { return }
         let key = HabitDay.key(date)
         let cat = category.isEmpty ? (type == .income ? "🪙 Otros ingresos" : "📦 Otros") : category
         if let editing {
             store.update(editing, date: key, type: type, amount: amount, category: cat,
-                         isRecurring: isRecurring, note: note)
+                         isRecurring: isRecurring, note: note, account: selectedAccount)
         } else {
             store.add(date: key, type: type, amount: amount, category: cat,
-                      isRecurring: isRecurring, note: note)
+                      isRecurring: isRecurring, note: note, account: selectedAccount)
         }
+        if !store.document.config.accounts.isEmpty { lastAccount = selectedAccount ?? "" }
         dismiss()
     }
 

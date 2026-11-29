@@ -127,6 +127,56 @@ enum FinanceEngine {
     }
 
     /// Los eventos de una fecha, contando los recurrentes (`eventsOnDate` en la web).
+    // MARK: - Por banco
+
+    struct AccountBalance: Identifiable, Equatable {
+        /// El id del banco; vacío para lo que no tiene cuenta asignada.
+        let id: String
+        let name: String
+        let balance: Double
+    }
+
+    /// Cuánto entró menos cuánto salió de cada banco entre dos días,
+    /// incluidos. La clave vacía junta lo que no tiene banco, o lo tiene de
+    /// uno que ya no existe.
+    static func accountNet(doc: FinancesDocument, from: String, to: String) -> [String: Double] {
+        guard from <= to, var dia = HabitDay.formatter.date(from: from),
+              let fin = HabitDay.formatter.date(from: to) else { return [:] }
+        let validos = Set(doc.config.accounts.map(\.id))
+        let eventos = doc.events
+        var net: [String: Double] = [:]
+        func sumar(_ cuenta: String?, _ monto: Double) {
+            let clave = cuenta.flatMap { validos.contains($0) ? $0 : nil } ?? ""
+            net[clave, default: 0] += monto
+        }
+        for gasto in doc.realExpenses where gasto.date >= from && gasto.date <= to {
+            sumar(gasto.account, -gasto.amount)
+        }
+        // Tope de dos años: un rango absurdo no cuelga la pantalla.
+        var pasos = 0
+        while dia <= fin, pasos < 740 {
+            for e in events(eventos, on: HabitDay.key(dia)) {
+                sumar(e.account, e.type == .income ? e.amount : -e.amount)
+            }
+            dia = calendar.date(byAdding: .day, value: 1, to: dia) ?? fin.addingTimeInterval(1)
+            pasos += 1
+        }
+        return net
+    }
+
+    /// El saldo de hoy de cada banco. Vacío si no separas por bancos.
+    static func accountBalances(doc: FinancesDocument, today: String = FinDate.todayKey()) -> [AccountBalance] {
+        let cuentas = doc.config.accounts
+        guard !cuentas.isEmpty else { return [] }
+        let desde = doc.config.accountsSince ?? today
+        let net = accountNet(doc: doc, from: desde, to: today)
+        var out = cuentas.map { AccountBalance(id: $0.id, name: $0.name, balance: $0.balance + (net[$0.id] ?? 0)) }
+        if let suelto = net[""], abs(suelto) >= 0.005 {
+            out.append(AccountBalance(id: "", name: "Sin cuenta", balance: suelto))
+        }
+        return out
+    }
+
     static func events(_ events: [FinancialEvent], on dateStr: String) -> [FinancialEvent] {
         let p = dateStr.split(separator: "-")
         guard p.count == 3, let y = Int(p[0]), let m = Int(p[1]), let d = Int(p[2]) else { return [] }
