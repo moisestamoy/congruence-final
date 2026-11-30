@@ -131,7 +131,7 @@ struct TodayView: View {
             }
             Button("Cancelar", role: .cancel) { deletingHabit = nil }
         } message: {
-            Text("Se pierden todos los días registrados. No se puede deshacer.")
+            Text("Se pierden todos los días registrados. Si solo quieres dejar de verlo, archívalo: conserva su historial.")
         }
     }
 
@@ -371,6 +371,7 @@ struct TodayView: View {
                                         store.move(habit.id, by: offset)
                                     }
                                 },
+                                onArchive: { archive(habit) },
                                 onDelete: { deletingHabit = habit }
                             )
                             .staggeredAppear(indice)
@@ -573,6 +574,12 @@ struct TodayView: View {
 
     /// Marcar un hábito numérico desde la fila lo lleva a la meta (o a cero si
     /// ya estaba cumplido); los botones +/- siguen sirviendo para el detalle.
+    /// Sale de la lista y del anillo, con su historial intacto. Se recupera
+    /// en Configuración o con ⌘Z.
+    private func archive(_ habit: Habit) {
+        withAnimation(.smooth(duration: 0.3)) { store.setArchived(true, for: habit.id) }
+    }
+
     private func toggle(_ habit: Habit) {
         // El del diario no se marca: se cumple escribiendo. Tocarlo te lleva.
         if habit.isDiary {
@@ -900,6 +907,7 @@ extension TodayView {
                     onSkip: { store.markSkip(habit.id, on: dayKey, status: $0) },
                     onEdit: { editingHabit = habit },
                     onMove: { o in withAnimation(.smooth(duration: 0.3)) { store.move(habit.id, by: o) } },
+                    onArchive: { archive(habit) },
                     onDelete: { deletingHabit = habit },
                     plain: true
                 )

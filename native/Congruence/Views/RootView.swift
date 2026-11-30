@@ -8,6 +8,8 @@ struct RootView: View {
     @AppStorage("section") private var sectionRaw = AppSection.habits.rawValue
     @State private var isLoggingIn = false
     @Environment(HabitStore.self) private var habits
+    /// El deshacer de la ventana: los stores anotan acá sus cambios.
+    @Environment(\.undoManager) private var undoManager
     /// Hay una hoja abierta sobre la ventana: lo de atrás retrocede un poco.
     @State private var sheetOpen = false
     /// El teclado del teléfono está arriba: la barra de abajo se esconde
@@ -56,6 +58,9 @@ struct RootView: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.86), value: sheetOpen)
         }
         .respectingReduceMotion()
+        .onChange(of: undoManager, initial: true) { _, nuevo in
+            if let nuevo { UndoCenter.shared.manager = nuevo }
+        }
         .background(alignment: .top) { dayGlow }
         .sheet(isPresented: $isLoggingIn) { LoginSheet() }
         #if os(macOS)

@@ -64,6 +64,13 @@ final class PillarStore {
         onLocalChange?()
     }
 
+    /// Reemplaza todo por una copia guardada. Cuenta como cambio local.
+    func restore(_ doc: PillarsDocument) {
+        document = doc
+        isUntrusted = false
+        commit()
+    }
+
     /// Versión que llega de la nube: reemplaza, se guarda y NO avisa.
     func adoptRemote(_ remote: PillarsDocument) {
         guard remote != document || isUntrusted else { return }

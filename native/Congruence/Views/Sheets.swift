@@ -273,7 +273,7 @@ struct HabitEditorSheet: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se pierden todos los días registrados. No se puede deshacer.")
+            Text("Se pierden todos los días registrados. Si solo quieres dejar de verlo, archívalo: conserva su historial.")
         }
     }
 

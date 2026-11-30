@@ -16,17 +16,23 @@ import SwiftUI
 /// ventana grande.
 struct MenuBarContent: View {
     enum Tab: String, CaseIterable {
-        case tareas, notas
-        var label: String { self == .tareas ? "Tareas" : "Notas" }
+        case habitos, tareas, notas
+        var label: String {
+            switch self {
+            case .habitos: return "Hábitos"
+            case .tareas:  return "Tareas"
+            case .notas:   return "Notas"
+            }
+        }
     }
 
     @Environment(HabitStore.self) private var habits
     @Environment(FinanceStore.self) private var finances
     @Environment(TaskStore.self) private var tasks
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @AppStorage("menuBarTab") private var tabRaw = Tab.tareas.rawValue
+    @AppStorage("menuBarTab") private var tabRaw = Tab.habitos.rawValue
 
-    private var tab: Tab { Tab(rawValue: tabRaw) ?? .tareas }
+    private var tab: Tab { Tab(rawValue: tabRaw) ?? .habitos }
     private var today: Int { habits.congruence(on: HabitDay.key(HabitDay.current())) }
 
     var body: some View {
@@ -38,6 +44,7 @@ struct MenuBarContent: View {
             tabs
             Group {
                 switch tab {
+                case .habitos: MenuBarHabits()
                 case .tareas: MenuBarTasks()
                 case .notas:  MenuBarNotes()
                 }
@@ -181,6 +188,141 @@ private struct MenuRowStyle: ButtonStyle {
                 .padding(.horizontal, 6)
                 .onHover { hovering = $0 }
         }
+    }
+}
+
+// MARK: - Hábitos
+
+/// Los hábitos de hoy, para marcarlos sin abrir la ventana. Es lo que más se
+/// hace en el día, así que queda a un clic de la barra.
+private struct MenuBarHabits: View {
+    @Environment(HabitStore.self) private var store
+
+    var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
+        let dia = HabitDay.key(HabitDay.current())
+        let lista = store.habits
+        if lista.isEmpty {
+            Text("Todavía no tienes hábitos.")
+                .font(.system(size: 13, weight: .light, design: .serif))
+                .italic()
+                .foregroundStyle(Palette.textFaint)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(lista) { habit in
+                        MenuBarHabitRow(habit: habit, day: dia)
+                    }
+                }
+            }
+            .frame(maxHeight: 360)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct MenuBarHabitRow: View {
+    let habit: Habit
+    let day: String
+
+    @Environment(HabitStore.self) private var store
+
+    private var log: HabitLog? { habit.log(on: day) }
+    private var done: Bool { log?.completed == true }
+    private var paused: Bool { log?.isPaused == true }
+    private var tint: Color { Color.tint(habit.color) }
+    private var step: Double { habit.goal >= 30 ? 5 : 1 }
+    /// El mínimo de la semana ya está: hoy no se pide.
+    private var covered: Bool { !done && store.weeklyMet(habit) }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Button(action: toggle) {
+                HStack(spacing: 9) {
+                    ZStack {
+                        Circle().stroke(done ? tint : Palette.hairline, lineWidth: 1.5)
+                        Circle().fill(tint).scaleEffect(done ? 1 : 0.01).opacity(done ? 1 : 0)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 7, weight: .black))
+                            .foregroundStyle(Palette.onAccent)
+                            .opacity(done ? 1 : 0)
+                    }
+                    .frame(width: 15, height: 15)
+
+                    Text(habit.title.unshouted)
+                        .font(.system(size: 12))
+                        .foregroundStyle(done || paused || covered ? Palette.textFaint : Palette.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .disabled(paused)
+            .help(habit.isDiary ? "Se cumple escribiendo: abre el Diario" : (done ? "Desmarcar" : "Marcar"))
+            .accessibilityLabel(habit.title.unshouted)
+            .accessibilityValue(paused ? "En pausa" : (done ? "Hecho" : "Pendiente"))
+
+            if paused {
+                detail("En pausa")
+            } else if habit.isDiary {
+                Image(systemName: "pencil.line")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.textFaint)
+            } else if habit.type == .numeric {
+                HStack(spacing: 6) {
+                    stepButton("minus") { setValue(max(0, (log?.value ?? 0) - step)) }
+                    Text("\(Int(log?.value ?? 0))/\(Int(habit.goal))")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(done ? tint : Palette.textFaint)
+                        .frame(minWidth: 40, alignment: .trailing)
+                    stepButton("plus") { setValue((log?.value ?? 0) + step) }
+                }
+            } else if covered {
+                detail("Semana cumplida")
+            }
+        }
+        .padding(.vertical, 5)
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: done)
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(text).font(.system(size: 10)).foregroundStyle(Palette.textFaint)
+    }
+
+    private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(Palette.textMuted)
+                .frame(width: 18, height: 18)
+                .background(Palette.fill(0.05), in: RoundedRectangle(cornerRadius: Radius.inner))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(symbol == "minus" ? "Restar" : "Sumar")
+    }
+
+    private func setValue(_ value: Double) {
+        store.setValue(value, for: habit.id, on: day)
+    }
+
+    private func toggle() {
+        // El del diario no se marca: se cumple escribiendo. Tocarlo te lleva.
+        if habit.isDiary {
+            UserDefaults.standard.set(true, forKey: "diary.writeNow")
+            UserDefaults.standard.set(AppSection.diary.rawValue, forKey: "section")
+            MenuBarContent.openMainWindow()
+            return
+        }
+        guard habit.type == .numeric else {
+            store.toggle(habit.id, on: day)
+            return
+        }
+        store.setValue(done ? 0 : habit.goal, for: habit.id, on: day)
     }
 }
 

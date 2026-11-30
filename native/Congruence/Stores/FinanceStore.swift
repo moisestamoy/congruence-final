@@ -121,8 +121,42 @@ final class FinanceStore {
         // Lo mismo que ya hay: nada que guardar ni que redibujar. La bajada de
         // cada minuto casi siempre cae acá.
         guard clean != document || eraDudoso else { return }
+        // Llegó algo distinto: lo anotado para deshacer ya no vale.
+        UndoCenter.shared.clear(self)
         document = clean
         writeToDisk()
+    }
+
+    // MARK: - Deshacer y restaurar
+
+    /// Anota cómo volver a como estaba todo, incluidos los borrados que la
+    /// nube todavía no confirmó: deshacer un borrado tiene que quitar su marca
+    /// o la próxima bajada lo volvería a esconder.
+    private func registerUndo(_ name: String, restoring antes: FinancesDocument) {
+        UndoCenter.shared.register(self, name: name) { store in
+            let actual = store.document
+            let borrados = store.deletedExpenseIds
+            // Lo que vuelve a existir deja de estar borrado; lo que deja de
+            // existir (rehacer) vuelve a estarlo.
+            let vuelven = Set(antes.realExpenses.map(\.id))
+            let seVan = Set(actual.realExpenses.map(\.id)).subtracting(vuelven)
+            store.document = antes
+            store.deletedExpenseIds = borrados.subtracting(vuelven).union(seVan)
+            store.commit()
+            store.registerUndo(name, restoring: actual)
+        }
+    }
+
+    /// Reemplaza todo por una copia guardada. Cuenta como cambio local: se
+    /// guarda y se sube.
+    func restore(_ doc: FinancesDocument) {
+        UndoCenter.shared.clear(self)
+        let vuelven = Set(doc.realExpenses.map(\.id))
+        let seVan = Set(document.realExpenses.map(\.id)).subtracting(vuelven)
+        document = doc
+        deletedExpenseIds = deletedExpenseIds.subtracting(vuelven).union(seVan)
+        isUntrusted = false
+        commit()
     }
 
     /// La subida se confirmó: los borrados ya no están en la nube.
@@ -252,6 +286,8 @@ final class FinanceStore {
     }
 
     func delete(_ tx: DayTransaction) {
+        let antes = document
+        defer { registerUndo("Borrar movimiento", restoring: antes) }
         switch tx.source {
         case .event:
             document.events = document.events.filter { $0.id != tx.id }
@@ -493,6 +529,8 @@ final class FinanceStore {
     }
 
     func deleteSavingsEntry(_ id: String) {
+        let antes = document
+        defer { registerUndo("Borrar aporte", restoring: antes) }
         document.savingsEntries.removeAll { $0.id == id }
         commit()
     }

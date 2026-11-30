@@ -1,4 +1,10 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+import UniformTypeIdentifiers
+#else
+import UIKit
+#endif
 
 /// Configuración: lo que antes eran tres botones sueltos al pie de la barra
 /// (apariencia, fondo y cuenta), más empezar de cero. Cada cosa con su nombre
@@ -12,10 +18,21 @@ struct SettingsView: View {
     @Environment(SyncService.self) private var sync
     @Environment(FinanceStore.self) private var finances
     @Environment(TaskStore.self) private var tasks
+    @Environment(HabitStore.self) private var habits
+    @Environment(PillarStore.self) private var pillars
     @Environment(\.isCompact) private var isCompact
 
     @State private var startingOver = false
     @State private var confirmingSignOut = false
+    @State private var deletingHabit: Habit?
+    @State private var backups: [DataVault.Backup] = []
+    @State private var showAllBackups = false
+    @State private var restoring: DataVault.Backup?
+    /// Lo último que pasó con exportar o restaurar, dicho en una línea.
+    @State private var vaultNote: String?
+    #if !os(macOS)
+    @State private var sharing: SharedFile?
+    #endif
 
     private var sideMargin: CGFloat { isCompact ? 18 : 28 }
 
@@ -65,9 +82,52 @@ struct SettingsView: View {
                     }
                 }
 
+                if !habits.archivedHabits.isEmpty {
+                    section("Hábitos archivados") {
+                        ForEach(Array(habits.archivedHabits.enumerated()), id: \.element.id) { i, habit in
+                            if i > 0 { divider }
+                            row(habit.title.unshouted, detail: archivedDetail(habit)) {
+                                HStack(spacing: 8) {
+                                    action("Restaurar") {
+                                        withAnimation(.smooth(duration: 0.25)) {
+                                            habits.setArchived(false, for: habit.id)
+                                        }
+                                    }
+                                    action("Borrar", tint: Palette.negative) { deletingHabit = habit }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 section("Datos") {
+                    row("Exportar todo", detail: vaultNote ?? "Hábitos, tareas, diario, finanzas y pilares en un solo archivo.") {
+                        action("Exportar…", action: export)
+                    }
+                    divider
                     row("Empezar de cero", detail: "Elige desde qué mes cuenta la app y qué se borra para llegar limpio.") {
                         action("Empezar de cero…", tint: Palette.negative) { startingOver = true }
+                    }
+                }
+
+                if !backups.isEmpty {
+                    section("Copias de seguridad") {
+                        let visibles = showAllBackups ? backups : Array(backups.prefix(6))
+                        ForEach(Array(visibles.enumerated()), id: \.element.id) { i, copia in
+                            if i > 0 { divider }
+                            row(copia.title, detail: Self.backupDate.string(from: copia.date).sentenceCased) {
+                                action("Restaurar…") { restoring = copia }
+                            }
+                        }
+                        if backups.count > 6 {
+                            divider
+                            row(showAllBackups ? "Mostrando las \(backups.count)" : "Hay \(backups.count) copias",
+                                detail: "Se guardan solas: cada versión que baja de la nube y antes de cada cambio grande.") {
+                                action(showAllBackups ? "Ver menos" : "Ver todas") {
+                                    withAnimation(.smooth(duration: 0.25)) { showAllBackups.toggle() }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -84,10 +144,98 @@ struct SettingsView: View {
             Button("Cerrar sesión", role: .destructive) { sync.signOut() }
             Button("Cancelar", role: .cancel) {}
         }
+        .confirmationDialog(
+            "¿Borrar \(deletingHabit?.title.unshouted ?? "este hábito")?",
+            isPresented: Binding(get: { deletingHabit != nil },
+                                 set: { if !$0 { deletingHabit = nil } })
+        ) {
+            Button("Borrar hábito y su historial", role: .destructive) {
+                if let h = deletingHabit { habits.remove(h.id) }
+                deletingHabit = nil
+            }
+            Button("Cancelar", role: .cancel) { deletingHabit = nil }
+        } message: {
+            Text("Se pierden todos los días registrados.")
+        }
+        .confirmationDialog(
+            "¿Restaurar esta copia?",
+            isPresented: Binding(get: { restoring != nil },
+                                 set: { if !$0 { restoring = nil } }),
+            presenting: restoring
+        ) { copia in
+            Button("Restaurar", role: .destructive) { restore(copia) }
+            Button("Cancelar", role: .cancel) { restoring = nil }
+        } message: { copia in
+            Text("\(restoreScope(copia)) vuelve a como estaba el \(Self.backupDate.string(from: copia.date)). Antes se guarda una copia de cómo está todo ahora.")
+        }
+        .onAppear { backups = DataVault.list() }
+        #if !os(macOS)
+        .sheet(item: $sharing) { ShareSheet(url: $0.url) }
+        #endif
         #if DEBUG
         // open Congruence.app --args -debugStartOver YES
         .onAppear {
             if UserDefaults.standard.bool(forKey: "debugStartOver") { startingOver = true }
+        }
+        #endif
+    }
+
+    // MARK: - Datos
+
+    private static let backupDate = DateFormatter.es("EEEE d 'de' MMMM, HH:mm")
+
+    private func archivedDetail(_ habit: Habit) -> String {
+        let dias = habit.logs.values.filter(\.completed).count
+        return dias == 1 ? "1 día cumplido. Su historial está intacto."
+                         : "\(dias) días cumplidos. Su historial está intacto."
+    }
+
+    private func restoreScope(_ copia: DataVault.Backup) -> String {
+        switch copia.kind {
+        case .habits:   return "Tus hábitos y sus marcas"
+        case .tasks:    return "Tus tareas y tu diario"
+        case .finances: return "Tus finanzas"
+        case .pillars:  return "Tus pilares"
+        case .all:      return "Todo"
+        }
+    }
+
+    private func restore(_ copia: DataVault.Backup) {
+        restoring = nil
+        do {
+            try DataVault.restore(copia, habits: habits, tasks: tasks, finances: finances, pillars: pillars)
+            vaultNote = "Copia restaurada. La de antes quedó guardada en la lista."
+        } catch {
+            vaultNote = (error as? LocalizedError)?.errorDescription ?? "No se pudo restaurar."
+        }
+        backups = DataVault.list()
+    }
+
+    private func export() {
+        guard let data = DataVault.export(habits: habits.document, tasks: tasks.document,
+                                          finances: finances.document, pillars: pillars.document) else {
+            vaultNote = "No se pudo armar el archivo."
+            return
+        }
+        #if os(macOS)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = DataVault.exportFileName()
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try data.write(to: url, options: .atomic)
+            vaultNote = "Exportado en \(url.lastPathComponent)."
+        } catch {
+            vaultNote = "No se pudo guardar el archivo."
+        }
+        #else
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(DataVault.exportFileName())
+        do {
+            try data.write(to: url, options: .atomic)
+            sharing = SharedFile(url: url)
+        } catch {
+            vaultNote = "No se pudo armar el archivo."
         }
         #endif
     }
@@ -163,3 +311,22 @@ struct SettingsView: View {
         .fixedSize()
     }
 }
+
+#if !os(macOS)
+/// Un archivo listo para compartir.
+private struct SharedFile: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+/// La hoja de compartir del sistema.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+#endif

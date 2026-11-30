@@ -12,6 +12,7 @@ struct HabitRow: View {
     let onSkip: (LogStatus) -> Void
     var onEdit: () -> Void = {}
     var onMove: (Int) -> Void = { _ in }
+    var onArchive: () -> Void = {}
     var onDelete: () -> Void = {}
     /// En el iPhone: sin caja propia, el nombre como se escribió. Las filas
     /// viven dentro de una sola tarjeta, separadas por una línea.
@@ -136,6 +137,7 @@ struct HabitRow: View {
             Button("Subir") { onMove(-1) }
             Button("Bajar") { onMove(1) }
             Divider()
+            Button("Archivar", action: onArchive)
             Button("Borrar…", role: .destructive, action: onDelete)
         }
         .help(isPaused ? pauseLabel : (habit.subtitle ?? habit.title))

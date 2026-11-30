@@ -131,10 +131,36 @@ final class HabitStore {
     /// Versión que llega de la nube: reemplaza todo, se guarda, y NO avisa —
     /// si avisara, volvería a subir lo mismo que acaba de bajar.
     func adoptRemote(_ remote: HabitsDocument) {
+        // Llegó algo distinto: lo anotado para deshacer ya no vale.
+        if remote != document { UndoCenter.shared.clear(self) }
         document = remote
         isUntrusted = false
         invalidate()
         writeToDisk()
+        syncDiary()
+    }
+
+    // MARK: - Deshacer y restaurar
+
+    /// Anota cómo volver a `antes`. Al deshacer se anota el camino de vuelta,
+    /// así ⇧⌘Z rehace.
+    private func registerUndo(_ name: String, restoring antes: HabitsDocument) {
+        UndoCenter.shared.register(self, name: name) { store in
+            let actual = store.document
+            store.document = antes
+            store.commit()
+            store.registerUndo(name, restoring: actual)
+            store.syncDiary()
+        }
+    }
+
+    /// Reemplaza todo por una copia guardada. Cuenta como cambio local: se
+    /// guarda y se sube.
+    func restore(_ doc: HabitsDocument) {
+        UndoCenter.shared.clear(self)
+        document = doc
+        isUntrusted = false
+        commit()
         syncDiary()
     }
 
@@ -146,16 +172,21 @@ final class HabitStore {
 
     func toggle(_ habitId: String, on day: String) {
         guard let i = index(of: habitId) else { return }
-        if document.habits[i].logs[day]?.completed == true {
+        let antes = document
+        let estaba = document.habits[i].logs[day]?.completed == true
+        if estaba {
             document.habits[i].logs.removeValue(forKey: day)
         } else {
             document.habits[i].logs[day] = HabitLog(date: day, completed: true)
         }
         commit()
+        registerUndo(estaba ? "Desmarcar hábito" : "Marcar hábito", restoring: antes)
     }
 
     func setValue(_ value: Double, for habitId: String, on day: String) {
         guard let i = index(of: habitId) else { return }
+        let antes = document
+        defer { registerUndo("Cambiar valor", restoring: antes) }
         if value <= 0 {
             document.habits[i].logs.removeValue(forKey: day)
         } else {
@@ -171,6 +202,8 @@ final class HabitStore {
     func markSkip(_ habitId: String, on day: String, status: LogStatus, reason: String? = nil) {
         guard let i = index(of: habitId) else { return }
         let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let antes = document
+        defer { registerUndo("Marcar pausa", restoring: antes) }
         document.habits[i].logs[day] = HabitLog(
             date: day,
             completed: false,
@@ -244,8 +277,22 @@ final class HabitStore {
     }
 
     func remove(_ habitId: String) {
+        guard index(of: habitId) != nil else { return }
+        let antes = document
         document.habits.removeAll { $0.id == habitId }
         commit()
+        registerUndo("Borrar hábito", restoring: antes)
+    }
+
+    /// Archivar saca el hábito de la lista y del anillo sin perder un solo
+    /// día de su historial. Restaurarlo lo devuelve tal como estaba.
+    func setArchived(_ archived: Bool, for habitId: String) {
+        guard let i = index(of: habitId), document.habits[i].isArchived != archived else { return }
+        let antes = document
+        document.habits[i].archived = archived ? true : nil
+        commit()
+        registerUndo(archived ? "Archivar hábito" : "Restaurar hábito", restoring: antes)
+        syncDiary()
     }
 
     /// Cambia nombre, ícono, color, eje o tipo. El historial y los campos que
@@ -271,8 +318,12 @@ final class HabitStore {
 
     /// Mueve un hábito una posición arriba (-1) o abajo (+1).
     func move(_ habitId: String, by offset: Int) {
-        guard let i = index(of: habitId) else { return }
-        let j = i + offset
+        guard let i = index(of: habitId), offset != 0 else { return }
+        // El vecino es el siguiente hábito a la vista: los archivados siguen
+        // en la lista y antes un paso podía cambiarse con uno que no se ve.
+        let paso = offset > 0 ? 1 : -1
+        var j = i + paso
+        while document.habits.indices.contains(j), document.habits[j].isArchived { j += paso }
         guard document.habits.indices.contains(j) else { return }
         document.habits.swapAt(i, j)
         commit()

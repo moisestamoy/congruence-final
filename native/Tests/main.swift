@@ -214,5 +214,89 @@ do {
     check(HabitDay.key(HabitDay.current(t(5, 0))) == "2026-12-01", "a las cinco empieza el día")
 }
 
+// MARK: Archivar, reordenar y deshacer
+seccion("Archivar y restaurar")
+do {
+    let s = store([habit("a"), habit("b"), habit("c")])
+    s.toggle("b", on: "2026-12-01")
+    s.setArchived(true, for: "b")
+    check(s.habits.map(\.id) == ["a", "c"], "archivar lo saca de la lista")
+    check(s.archivedHabits.first?.logs["2026-12-01"]?.completed == true, "archivado conserva su historial")
+    check(s.congruence(on: "2026-12-01") == 0, "su marca deja de contar en el día")
+    s.move("a", by: 1)
+    check(s.habits.map(\.id) == ["c", "a"], "bajar salta al archivado del medio")
+    s.move("a", by: -1)
+    check(s.habits.map(\.id) == ["a", "c"], "subir también")
+    s.move("a", by: -1)
+    check(s.habits.map(\.id) == ["a", "c"], "el primero no sube más")
+    s.setArchived(false, for: "b")
+    check(s.habits.count == 3, "restaurar lo devuelve")
+    check(s.congruence(on: "2026-12-01") == 33, "y su marca vuelve a contar")
+}
+
+seccion("Deshacer")
+do {
+    let um = UndoManager()
+    um.groupsByEvent = false
+    UndoCenter.shared.manager = um
+    defer { UndoCenter.shared.manager = nil }
+
+    let s = store([habit("a"), habit("b")])
+    s.toggle("a", on: "2026-12-01")
+    check(s.congruence(on: "2026-12-01") == 50, "marcado")
+    um.undo()
+    check(s.congruence(on: "2026-12-01") == 0, "deshacer quita la marca y el porcentaje se recalcula")
+    um.redo()
+    check(s.congruence(on: "2026-12-01") == 50, "rehacer la vuelve a poner")
+    s.remove("b")
+    check(s.habits.count == 1, "borrado")
+    um.undo()
+    check(s.habits.map(\.id) == ["a", "b"], "deshacer devuelve el hábito en su lugar")
+    s.setArchived(true, for: "a")
+    um.undo()
+    check(s.habits.count == 2 && s.archivedHabits.isEmpty, "deshacer un archivado")
+
+    var subidas = 0
+    s.onLocalChange = { subidas += 1 }
+    s.toggle("b", on: "2026-12-02")
+    um.undo()
+    check(subidas == 2, "deshacer también queda pendiente de subir")
+
+    // Lo que llega de la nube descarta lo anotado para ese documento.
+    s.toggle("a", on: "2026-12-03")
+    var remoto = s.document
+    remoto.habits.removeLast()
+    s.adoptRemote(remoto)
+    check(!um.canUndo, "una versión nueva de la nube vacía el deshacer")
+
+    let url = tmp.appendingPathComponent(UUID().uuidString + ".json")
+    let t = TaskStore(fileURL: url)
+    t.addTasks([(text: "uno", groupId: nil, tier: nil, deadline: nil),
+                (text: "dos", groupId: nil, tier: nil, deadline: nil)])
+    let id = t.document.tasks[0].id
+    check(!um.canUndo, "escribir tareas no se anota")
+    t.toggleTask(id)
+    check(t.pending().count == 1, "completada")
+    um.undo()
+    check(t.pending().count == 2, "deshacer la reabre")
+    t.removeTask(id)
+    check(t.document.tasks.count == 1, "borrada")
+    um.undo()
+    check(t.document.tasks.count == 2 && t.document.tasks[0].id == id, "deshacer la devuelve en su lugar")
+    um.redo()
+    check(t.document.tasks.count == 1, "rehacer la vuelve a borrar")
+    t.addNote(title: "n", content: "una nota larga para el diario de hoy")
+    let nota = t.document.notes[0].id
+    t.removeNote(nota)
+    um.undo()
+    check(t.document.notes.count == 1, "deshacer devuelve la nota")
+
+    // El tope: no se guardan más de treinta pasos.
+    for _ in 0..<40 { s.toggle("a", on: "2026-12-05") }
+    var pasos = 0
+    while um.canUndo && pasos < 100 { um.undo(); pasos += 1 }
+    check(pasos <= UndoCenter.limit, "no más de \(UndoCenter.limit) pasos guardados")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

@@ -68,9 +68,35 @@ final class TaskStore {
     }
 
     func adoptRemote(_ remote: TasksDocument) {
+        // Llegó algo distinto: lo anotado para deshacer ya no vale.
+        if remote != document { UndoCenter.shared.clear(self) }
         document = remote
         isUntrusted = false
         writeToDisk()
+        onNotesChange?()
+    }
+
+    // MARK: - Deshacer y restaurar
+
+    /// Anota cómo volver a `antes`. Al deshacer se anota el camino de vuelta,
+    /// así ⇧⌘Z rehace.
+    private func registerUndo(_ name: String, restoring antes: TasksDocument) {
+        UndoCenter.shared.register(self, name: name) { store in
+            let actual = store.document
+            store.document = antes
+            store.commit()
+            store.registerUndo(name, restoring: actual)
+            store.onNotesChange?()
+        }
+    }
+
+    /// Reemplaza todo por una copia guardada. Cuenta como cambio local: se
+    /// guarda y se sube.
+    func restore(_ doc: TasksDocument) {
+        UndoCenter.shared.clear(self)
+        document = doc
+        isUntrusted = false
+        commit()
         onNotesChange?()
     }
 
@@ -244,12 +270,14 @@ final class TaskStore {
     func toggleTask(_ id: String) {
         var tasks = document.tasks
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        let antes = document
         let nowDone = !tasks[i].completed
         tasks[i].completed = nowDone
         tasks[i].completedAt = nowDone ? Date().timeIntervalSince1970 * 1000 : nil
         Self.repeatIfNeeded(id, completed: nowDone, in: &tasks)
         document.tasks = tasks
         commit()
+        registerUndo(nowDone ? "Completar tarea" : "Reabrir tarea", restoring: antes)
     }
 
     /// Dónde está cada tarea en la lista. Si un id se repite, vale el primero,
@@ -430,8 +458,10 @@ final class TaskStore {
     }
 
     func removeTask(_ id: String) {
+        let antes = document
         document.tasks.removeAll { $0.id == id }
         commit()
+        registerUndo("Borrar tarea", restoring: antes)
     }
 
     func toggleSound() {
@@ -462,10 +492,14 @@ final class TaskStore {
     /// Borra las completadas. Devuelve cuántas se fueron.
     @discardableResult
     func clearCompleted() -> Int {
+        let foto = document
         let antes = document.tasks.count
         document.tasks.removeAll { $0.completed }
         let fueron = antes - document.tasks.count
-        if fueron > 0 { commit() }
+        if fueron > 0 {
+            commit()
+            registerUndo("Borrar completadas", restoring: foto)
+        }
         return fueron
     }
 
@@ -492,6 +526,8 @@ final class TaskStore {
 
     /// Al borrar un grupo, sus tareas quedan sueltas (no se borran).
     func removeGroup(_ id: String) {
+        let antes = document
+        defer { registerUndo("Borrar grupo", restoring: antes) }
         document.groups.removeAll { $0.id == id }
         var tasks = document.tasks
         for i in tasks.indices where tasks[i].groupId == id { tasks[i].groupId = nil }
@@ -563,8 +599,10 @@ final class TaskStore {
     }
 
     func removeNote(_ id: String) {
+        let antes = document
         document.notes.removeAll { $0.id == id }
         commit()
+        registerUndo("Borrar nota", restoring: antes)
         onNotesChange?()
     }
 }
