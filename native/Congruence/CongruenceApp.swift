@@ -10,8 +10,6 @@ struct CongruenceApp: App {
     @State private var sync: SyncService
 
     @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
-    /// Cambiar de estilo claro redibuja todo: los colores se resuelven al pintar.
-    @AppStorage(LightStyle.key) private var lightStyleRaw = LightStyle.clean.rawValue
     @AppStorage("section") private var sectionRaw = AppSection.habits.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
@@ -32,7 +30,6 @@ struct CongruenceApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .id(lightStyleRaw)
                 .environment(store)
                 .environment(finances)
                 .environment(tasks)
@@ -40,6 +37,17 @@ struct CongruenceApp: App {
                 .environment(auth)
                 .environment(sync)
                 .preferredColorScheme(Appearance(rawValue: appearanceRaw)?.colorScheme)
+                #if os(macOS)
+                // También a nivel de app: los colores de AppKit, los menús y las
+                // hojas cambian a la vez, sin quedarse en el modo anterior.
+                .onChange(of: appearanceRaw, initial: true) { _, raw in
+                    switch Appearance(rawValue: raw) ?? .system {
+                    case .system: NSApp.appearance = nil
+                    case .dark:   NSApp.appearance = NSAppearance(named: .darkAqua)
+                    case .light:  NSApp.appearance = NSAppearance(named: .aqua)
+                    }
+                }
+                #endif
                 .background(AppBackground())
                 .task {
                     #if os(macOS)

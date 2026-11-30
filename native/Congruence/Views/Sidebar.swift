@@ -51,6 +51,7 @@ struct Sidebar: View {
     var onLogin: () -> Void = {}
 
     @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
+    @Environment(\.colorScheme) private var scheme
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
     @AppStorage("translucency") private var translucencyRaw = Translucency.medium.rawValue
@@ -75,7 +76,6 @@ struct Sidebar: View {
             Spacer()
 
             appearanceButton
-            lightStyleButton
                 .padding(.bottom, 6)
 
             #if os(macOS)
@@ -88,7 +88,7 @@ struct Sidebar: View {
         }
         .frame(width: 72)
         .frame(maxHeight: .infinity)
-        .background(Palette.surface.opacity(0.55))
+        .background(Palette.sidebar)
         .overlay(alignment: .trailing) {
             Rectangle()
                 .fill(Palette.hairlineFaint)
@@ -119,36 +119,14 @@ struct Sidebar: View {
     }
     #endif
 
-    @AppStorage(LightStyle.key) private var lightStyleRaw = LightStyle.clean.rawValue
-    @Environment(\.colorScheme) private var scheme
-
-    /// Sólo en claro: recorre los tres estilos para compararlos en el momento.
-    @ViewBuilder
-    private var lightStyleButton: some View {
-        if scheme == .light {
-            let estilo = LightStyle(rawValue: lightStyleRaw) ?? .clean
-            Button {
-                withAnimation(.smooth(duration: 0.25)) { lightStyleRaw = estilo.next.rawValue }
-            } label: {
-                Image(systemName: estilo.symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Palette.textMuted)
-                    .frame(width: 30, height: 30)
-                    .background(Palette.fill(0.04), in: RoundedRectangle(cornerRadius: Radius.control))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Palette.hairlineFaint, lineWidth: 1))
-                    .contentTransition(.symbolEffect(.replace))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .help("Modo claro: \(estilo.label) · clic para cambiar")
-        }
-    }
-
     private var appearanceButton: some View {
         Button {
-            withAnimation(.smooth(duration: 0.25)) { appearanceRaw = appearance.next.rawValue }
+            // Un clic, un cambio que se ve: claro u oscuro. Pasar por
+            // "Sistema" hacía que un clic de cada tres no cambiara nada.
+            let nuevo: Appearance = scheme == .dark ? .light : .dark
+            withAnimation(.smooth(duration: 0.25)) { appearanceRaw = nuevo.rawValue }
         } label: {
-            Image(systemName: appearance.symbol)
+            Image(systemName: scheme == .dark ? "moon.fill" : "sun.max.fill")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.textMuted)
                 .frame(width: 30, height: 30)
@@ -158,7 +136,8 @@ struct Sidebar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .help("Apariencia: \(appearance.label) · clic para cambiar")
+        .help(scheme == .dark ? "Pasar a modo claro" : "Pasar a modo oscuro")
+        .accessibilityLabel(scheme == .dark ? "Modo oscuro. Pasar a claro" : "Modo claro. Pasar a oscuro")
     }
 
     // MARK: - Cuenta y estado de sincronización

@@ -77,24 +77,6 @@ struct AppBackground: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("translucency") private var levelRaw = Translucency.medium.rawValue
-    @AppStorage(LightStyle.key) private var styleRaw = LightStyle.clean.rawValue
-
-    private var lightStyle: LightStyle? {
-        scheme == .light ? (LightStyle(rawValue: styleRaw) ?? .clean) : nil
-    }
-
-    /// Cuánto tapa el velo. En claro lo decide el estilo: "Blanco limpio" no
-    /// puede depender de qué haya detrás de la ventana (un fondo de pantalla
-    /// oscuro lo volvía gris), y "Vidrio" necesita dejar pasar.
-    private var veil: Double {
-        switch lightStyle {
-        case .clean?: return level == .solid ? 1 : 0.94
-        case .sky?:   return level == .solid ? 1 : 0.88
-        case .glass?: return 0.30
-        case nil:     return level.veil(dark: true)
-        }
-    }
-
     /// Si en macOS está activado "Reducir transparencia", el fondo es sólido
     /// aunque hayas elegido vidrio: ese ajuste existe porque a alguien el
     /// fondo translúcido le cuesta leerlo, y manda sobre el gusto.
@@ -102,18 +84,24 @@ struct AppBackground: View {
         reduceTransparency ? .solid : (Translucency(rawValue: levelRaw) ?? .medium)
     }
 
+    /// En claro el velo es casi opaco: un blanco que depende de lo que haya
+    /// detrás de la ventana se volvía gris sobre un fondo de pantalla oscuro.
+    private var veil: Double {
+        guard scheme == .light else { return level.veil(dark: true) }
+        return level == .solid ? 1 : 0.88
+    }
+
     var body: some View {
         #if os(macOS)
         ZStack {
-            WindowMaterial(material: lightStyle == .glass ? .hudWindow : level.material, dark: scheme == .dark)
+            WindowMaterial(material: level.material, dark: scheme == .dark)
             Palette.base.opacity(veil)
-            if lightStyle == .sky { SkyWash() }
-            if lightStyle == .glass { SkyWash().opacity(0.55) }
+            if scheme == .light { SkyWash() }
 
             // Arriba va un velo extra que se desvanece. Es la banda donde
             // cada pantalla pone su título, y es justo donde una mancha del
             // fondo hace más daño.
-            if level != .solid && lightStyle == nil {
+            if level != .solid && scheme == .dark {
                 LinearGradient(
                     colors: [Palette.base.opacity(scheme == .dark ? 0.5 : 0.55), .clear],
                     startPoint: .top, endPoint: .bottom
@@ -127,30 +115,35 @@ struct AppBackground: View {
         #else
         ZStack {
             Palette.base
-            if lightStyle == .sky { SkyWash() }
-            if lightStyle == .glass { SkyWash().opacity(0.8) }
+            if scheme == .light { SkyWash() }
         }
         .ignoresSafeArea()
         #endif
     }
 }
 
-/// Un cielo suave arriba de la ventana: verde agua, dorado y azul, muy
-/// diluidos. Le da aire y color al modo claro sin competir con el contenido.
+/// El cielo del modo claro: verde agua, dorado y azul arriba, y abajo un
+/// eco muy tenue para que la pantalla no quede con la cabeza pesada y los
+/// pies en blanco. Da aire y color sin competir con el contenido.
 struct SkyWash: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
+            let h = geo.size.height
             ZStack {
-                Circle().fill(Color(hex: "#2dd4bf").opacity(0.20))
-                    .frame(width: w * 0.55).blur(radius: 110).offset(x: -w * 0.28, y: -80)
-                Circle().fill(Color(hex: "#f5c46b").opacity(0.20))
-                    .frame(width: w * 0.42).blur(radius: 110).offset(x: w * 0.30, y: -60)
-                Circle().fill(Color(hex: "#8fb6ff").opacity(0.16))
-                    .frame(width: w * 0.45).blur(radius: 110).offset(x: w * 0.04, y: 120)
+                Circle().fill(Color(hex: "#2dd4bf").opacity(0.22))
+                    .frame(width: w * 0.58).blur(radius: 120).position(x: w * 0.20, y: 40)
+                Circle().fill(Color(hex: "#f5c46b").opacity(0.22))
+                    .frame(width: w * 0.44).blur(radius: 120).position(x: w * 0.84, y: 60)
+                Circle().fill(Color(hex: "#8fb6ff").opacity(0.18))
+                    .frame(width: w * 0.50).blur(radius: 120).position(x: w * 0.52, y: h * 0.42)
+                Circle().fill(Color(hex: "#c4b5fd").opacity(0.12))
+                    .frame(width: w * 0.46).blur(radius: 130).position(x: w * 0.12, y: h * 0.98)
+                Circle().fill(Color(hex: "#2dd4bf").opacity(0.10))
+                    .frame(width: w * 0.40).blur(radius: 130).position(x: w * 0.92, y: h * 0.95)
             }
-            .frame(width: w, height: min(geo.size.height, 560), alignment: .top)
-            .frame(maxHeight: .infinity, alignment: .top)
+            .frame(width: w, height: h)
+            .clipped()
         }
         .allowsHitTesting(false)
     }

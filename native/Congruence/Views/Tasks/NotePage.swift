@@ -24,6 +24,8 @@ struct NotePage: View {
     /// El grupo de lo próximo que escribas. Se queda hasta que lo cambies:
     /// varias seguidas del mismo negocio no piden elegirlo cada vez.
     @AppStorage("tasks.note.group") private var nextGroup = ""
+    /// Los apartados que dejaste cerrados.
+    @AppStorage("tasks.note.collapsed") private var collapsed = ""
 
     struct Gap: Equatable {
         var groupId: String?
@@ -46,21 +48,71 @@ struct NotePage: View {
         store.group(nextGroup.isEmpty ? nil : nextGroup)?.id
     }
 
+    /// Un grupo con varias tareas se junta bajo su título, como los apartados
+    /// de una nota; con una sola, la línea queda suelta con su etiqueta.
+    private struct Layout {
+        var loose: [TodoTask] = []
+        var sections: [(group: TaskGroup, tasks: [TodoTask])] = []
+    }
+
+    private func layout(_ lines: [TodoTask]) -> Layout {
+        let porGrupo = Dictionary(grouping: lines.filter { $0.groupId != nil }, by: { $0.groupId ?? "" })
+        var out = Layout()
+        for g in store.document.groups {
+            if let suyas = porGrupo[g.id], suyas.count >= 2 { out.sections.append((g, suyas)) }
+        }
+        let conTitulo = Set(out.sections.map(\.group.id))
+        out.loose = lines.filter { !conTitulo.contains($0.groupId ?? "") }
+        return out
+    }
+
+    private var collapsedIds: Set<String> {
+        Set(collapsed.split(separator: "|").map(String.init))
+    }
+
+    private func toggleCollapsed(_ id: String) {
+        var ids = collapsedIds
+        if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
+        withAnimation(.smooth(duration: 0.22)) { collapsed = ids.sorted().joined(separator: "|") }
+    }
+
+    @ViewBuilder
+    private func row(_ task: TodoTask, in visible: [TodoTask], underTitle: Bool) -> some View {
+        NoteLine(task: task, quietGroup: underTitle, focus: $focus,
+                 onReturn: { openGap(after: task) },
+                 onDeleteEmpty: { remove(task, in: visible) },
+                 onMove: { move(from: task.id, by: $0, in: visible) },
+                 onPaste: { paste($0, groupId: task.groupId) },
+                 onEdit: { onEdit(task) })
+        if let g = gap, g.after == task.id {
+            NewNoteLine(placeholder: "", slot: Slot.gap(g), focus: $focus,
+                        onCommit: { add($0, groupId: g.groupId, after: g.after, keepWriting: true) },
+                        onPaste: { paste($0, groupId: g.groupId) })
+                .transition(.opacity)
+        }
+    }
+
     var body: some View {
         let lines = store.noteLines()
+        let plan = layout(lines)
+        let cerrados = collapsedIds
+        // El orden en que se ven: por ahí caminan las flechas.
+        let visible = plan.loose + plan.sections.flatMap { cerrados.contains($0.group.id) ? [] : $0.tasks }
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(lines) { task in
-                NoteLine(task: task, focus: $focus,
-                         onReturn: { openGap(after: task) },
-                         onDeleteEmpty: { remove(task, in: lines) },
-                         onMove: { move(from: task.id, by: $0, in: lines) },
-                         onPaste: { paste($0, groupId: task.groupId) },
-                         onEdit: { onEdit(task) })
-                if let g = gap, g.after == task.id {
-                    NewNoteLine(placeholder: "", slot: Slot.gap(g), focus: $focus,
-                                onCommit: { add($0, groupId: g.groupId, after: g.after, keepWriting: true) },
-                                onPaste: { paste($0, groupId: g.groupId) })
-                        .transition(.opacity)
+            ForEach(plan.loose) { task in
+                row(task, in: visible, underTitle: false)
+            }
+
+            ForEach(plan.sections, id: \.group.id) { s in
+                let cerrado = cerrados.contains(s.group.id)
+                SectionTitle(group: s.group, count: s.tasks.count, collapsed: cerrado) {
+                    toggleCollapsed(s.group.id)
+                }
+                .padding(.top, 16)
+                if !cerrado {
+                    ForEach(s.tasks) { task in
+                        row(task, in: visible, underTitle: true)
+                    }
                 }
             }
 
@@ -71,6 +123,15 @@ struct NotePage: View {
                             onPaste: { paste($0, groupId: nextGroupId) })
                 GroupChoice(groupId: nextGroupId, emptyLabel: "Grupo") { nextGroup = $0 ?? "" }
             }
+            .padding(.top, plan.sections.isEmpty ? 0 : 16)
+
+            // Como en una nota: un clic en el blanco de abajo deja el cursor
+            // en la línea nueva, sin tener que apuntar al renglón.
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 460)
+                .contentShape(Rectangle())
+                .onTapGesture { focus = Slot.end }
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(item: $pasted) { nota in
@@ -129,6 +190,43 @@ struct NotePage: View {
         let sections = NoteImport.parse(text, knownGroups: store.document.groups.map(\.name))
         guard !sections.isEmpty else { return }
         pasted = PastedNote(sections: sections, groupId: groupId)
+    }
+}
+
+/// El título de un apartado. Tocarlo lo abre o lo cierra.
+private struct SectionTitle: View {
+    let group: TaskGroup
+    let count: Int
+    let collapsed: Bool
+    let onToggle: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 6) {
+                Text(group.name)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Palette.text)
+                if collapsed {
+                    Text("\(count)")
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Palette.textFaint)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.textFaint)
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    .opacity(hovering || collapsed ? 1 : 0)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel("\(group.name), \(count) tareas")
+        .accessibilityHint(collapsed ? "Abrir" : "Cerrar")
     }
 }
 
@@ -194,6 +292,9 @@ private enum Typed {
 
 private struct NoteLine: View {
     let task: TodoTask
+    /// Bajo el título de su grupo la etiqueta sobra: sólo sale al pasar el
+    /// ratón, para poder cambiarla.
+    var quietGroup = false
     var focus: FocusState<String?>.Binding
     let onReturn: () -> Void
     let onDeleteEmpty: () -> Void
@@ -283,6 +384,7 @@ private struct NoteLine: View {
         GroupChoice(groupId: task.groupId, showsEmpty: hovering || isCompact || isFocused) { nuevo in
             store.setGroup(nuevo, for: [task.id])
         }
+        .opacity(quietGroup && !hovering && !isFocused ? 0 : 1)
         if hovering || isCompact {
             Button(action: onEdit) {
                 Image(systemName: "ellipsis")

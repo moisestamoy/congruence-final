@@ -50,29 +50,6 @@ extension Color {
         #endif
     }
 
-    /// Un color con una versión por cada estilo de modo claro.
-    init(clean: Color, sky: Color, glass: Color, dark: Color) {
-        #if os(macOS)
-        self.init(nsColor: NSColor(name: nil) { appearance in
-            if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua { return NSColor(dark) }
-            switch LightStyle.current {
-            case .clean: return NSColor(clean)
-            case .sky:   return NSColor(sky)
-            case .glass: return NSColor(glass)
-            }
-        })
-        #else
-        self.init(uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark { return UIColor(dark) }
-            switch LightStyle.current {
-            case .clean: return UIColor(clean)
-            case .sky:   return UIColor(sky)
-            case .glass: return UIColor(glass)
-            }
-        })
-        #endif
-    }
-
     /// Mezcla hacia el negro. Sirve para que un color pensado sobre fondo
     /// oscuro siga leyéndose sobre blanco.
     func darkened(_ amount: Double) -> Color {
@@ -97,46 +74,6 @@ extension Color {
     }
 }
 
-/// Las tres maneras de verse en claro. El modo oscuro no cambia.
-enum LightStyle: String, CaseIterable {
-    /// Casi blanco, tarjetas blancas con borde fino, texto negro nítido.
-    case clean
-    /// Blanco con un cielo suave de color arriba y tarjetas translúcidas.
-    case sky
-    /// Tarjetas de vidrio sobre la ventana translúcida.
-    case glass
-
-    static let key = "lightStyle"
-
-    static var current: LightStyle {
-        LightStyle(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .clean
-    }
-
-    var label: String {
-        switch self {
-        case .clean: return "Blanco limpio"
-        case .sky:   return "Claro con cielo"
-        case .glass: return "Vidrio"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .clean: return "circle"
-        case .sky:   return "sun.horizon"
-        case .glass: return "drop"
-        }
-    }
-
-    var next: LightStyle {
-        switch self {
-        case .clean: return .sky
-        case .sky:   return .glass
-        case .glass: return .clean
-        }
-    }
-}
-
 enum Palette {
     // Fondos
     //
@@ -145,12 +82,15 @@ enum Palette {
     // página lleva el gris y las tarjetas son blancas —, porque cuando las
     // dos eran casi blancas no se distinguía una de otra y todo quedaba en
     // una papilla gris sin profundidad.
-    static let base = Color(clean: Color(hex: "#f5f5f7"), sky: Color(hex: "#fafbfd"),
-                            glass: Color(hex: "#edf0f5"), dark: Color(hex: "#0a0a0a"))
+    static let base = Color(light: Color(hex: "#fafbfd"), dark: Color(hex: "#0a0a0a"))
 
     /// Fondo sólido: hojas modales y la barra lateral. Son ventanas o chrome,
     /// no contenido dentro del lienzo.
     static let surface = Color(light: .white, dark: Color(hex: "#050505"))
+
+    /// La barra lateral. En claro deja pasar el cielo: una franja blanca
+    /// opaca lo cortaba en seco contra el borde.
+    static let sidebar = Color(light: .white.opacity(0.38), dark: Color(hex: "#050505").opacity(0.55))
 
     /// Un contenedor grande dentro de la ventana: el panel de hábitos, una
     /// tarjeta de Finanzas.
@@ -159,37 +99,31 @@ enum Palette {
     /// translúcida el fondo pasa a ser gris medio, así que un `#080808`
     /// quedaba más oscuro que la página: se leía como un agujero en vez de
     /// como algo apoyado encima.
-    static let panel = Color(clean: .white, sky: .white.opacity(0.78),
-                             glass: .white.opacity(0.46), dark: .white.opacity(0.04))
+    static let panel = Color(light: .white.opacity(0.72), dark: .white.opacity(0.04))
 
     /// Una tarjeta suelta sobre el lienzo o dentro de una columna.
-    static let surfaceRaised = Color(clean: .white, sky: .white.opacity(0.86),
-                                     glass: .white.opacity(0.58), dark: .white.opacity(0.085))
+    static let surfaceRaised = Color(light: .white.opacity(0.86), dark: .white.opacity(0.085))
 
     /// Una fila o celda dentro de una tarjeta. En claro se hunde, porque la
     /// tarjeta ya es blanca y dos blancos no se distinguen; en oscuro sube
     /// apenas sobre el fondo de la tarjeta.
-    static let nested = Color(clean: Color(hex: "#f5f5f7"), sky: Color(hex: "#f3f6f9"),
-                              glass: .white.opacity(0.55), dark: .white.opacity(0.06))
+    static let nested = Color(light: Color(hex: "#f3f6f9"), dark: .white.opacity(0.06))
 
     /// Fondo de los campos de texto. Dentro de una tarjeta blanca tiene que
     /// hundirse un poco para leerse como campo.
     /// En oscuro es un velo más claro que la tarjeta que lo contiene, no un
     /// negro plano: sobre una tarjeta translúcida un `#111111` volvía a ser
     /// el mismo agujero que tenían las tarjetas.
-    static let inputBackground = Color(clean: Color(hex: "#f0f0f3"), sky: Color(hex: "#eff3f7"),
-                                       glass: .white.opacity(0.62), dark: .white.opacity(0.11))
+    static let inputBackground = Color(light: Color(hex: "#eff3f7"), dark: .white.opacity(0.11))
 
     // Líneas
     static let hairline = Color(light: .black.opacity(0.13), dark: .white.opacity(0.10))
-    static let hairlineFaint = Color(clean: .black.opacity(0.075), sky: .black.opacity(0.06),
-                                     glass: .white.opacity(0.75), dark: .white.opacity(0.04))
+    static let hairlineFaint = Color(light: .black.opacity(0.06), dark: .white.opacity(0.04))
 
     // Sombra de tarjeta. En oscuro no existe: una sombra negra sobre negro no
     // se ve y sólo ensucia. En claro es lo que levanta la tarjeta del fondo,
     // el trabajo que en oscuro hace el borde.
-    static let cardShadow = Color(clean: .black.opacity(0.045), sky: Color(hex: "#3b6ea5").opacity(0.10),
-                                  glass: .black.opacity(0.10), dark: .clear)
+    static let cardShadow = Color(light: Color(hex: "#3b6ea5").opacity(0.09), dark: .clear)
     static let cardShadowSoft = Color(light: .black.opacity(0.035), dark: .clear)
 
     // Texto
@@ -257,29 +191,23 @@ private struct CardSurface: ViewModifier {
     let cornerRadius: CGFloat
     let raised: Bool
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(LightStyle.key) private var styleRaw = LightStyle.clean.rawValue
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        let glass = scheme == .light && LightStyle(rawValue: styleRaw) == .glass
-        if glass {
-            // Vidrio del sistema si existe; si no, el material translúcido.
-            Group {
-                if #available(macOS 26.0, iOS 26.0, *) {
-                    content.glassEffect(.regular, in: shape)
-                } else {
-                    content.background(.thinMaterial, in: shape)
-                        .overlay(shape.stroke(.white.opacity(0.7), lineWidth: 1))
+        content
+            .background(raised ? Palette.surfaceRaised : Palette.panel, in: shape)
+            // En claro, un filo de luz arriba: la tarjeta se lee como una
+            // lámina apoyada sobre el cielo y no como un recorte blanco.
+            .overlay {
+                if scheme == .light {
+                    shape.strokeBorder(
+                        LinearGradient(colors: [.white, .white.opacity(0.35)], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1)
                 }
             }
+            .overlay(shape.stroke(Palette.hairlineFaint, lineWidth: scheme == .light ? 0.5 : 1))
             .shadow(color: Palette.cardShadow, radius: 18, y: 8)
-        } else {
-            content
-                .background(raised ? Palette.surfaceRaised : Palette.panel, in: shape)
-                .overlay(shape.stroke(Palette.hairlineFaint, lineWidth: 1))
-                .shadow(color: Palette.cardShadow, radius: 12, y: 4)
-                .shadow(color: Palette.cardShadowSoft, radius: 2, y: 1)
-        }
+            .shadow(color: Palette.cardShadowSoft, radius: 2, y: 1)
     }
 }
 

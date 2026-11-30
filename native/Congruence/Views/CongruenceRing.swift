@@ -111,6 +111,10 @@ struct CongruenceRing: View {
                                 style: StrokeStyle(lineWidth: Self.stroke, lineCap: .round)
                             )
                             .shadow(color: colors.glow, radius: colors.glowRadius)
+                            // Sobre blanco no hay resplandor: lo reemplaza una
+                            // sombra del color del anillo, sólo en el de adentro.
+                            .shadow(color: scheme == .light && i == 2 ? colors.primary.opacity(0.28) : .clear,
+                                    radius: 14, y: 8)
                             .shadow(color: encendido ? colors.primary.opacity(0.8) : .clear,
                                     radius: encendido ? 26 : 0)
                             // De adentro hacia afuera, con un rebote corto:
