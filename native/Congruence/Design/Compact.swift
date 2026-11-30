@@ -81,6 +81,8 @@ struct PhoneTabBar: View {
     @Environment(SyncService.self) private var sync
     @Namespace private var nav
     @State private var plusPressed = 0
+    @State private var startingOver = false
+    @Environment(FinanceStore.self) private var finances
 
     private var appearance: Appearance { Appearance(rawValue: appearanceRaw) ?? .system }
 
@@ -105,6 +107,9 @@ struct PhoneTabBar: View {
         .sensoryFeedback(.impact(weight: .light), trigger: selection)
         .sensoryFeedback(.selection, trigger: hovered)
         .sensoryFeedback(.impact(weight: .medium), trigger: plusPressed)
+        .sheet(isPresented: $startingOver) {
+            FreshStartSheet(budget: finances.document.config.monthlyFixedBudget)
+        }
     }
 
     // MARK: Arrastrar por la barra
@@ -265,6 +270,7 @@ struct PhoneTabBar: View {
             Button("Apariencia: \(appearance.label)") {
                 withAnimation(.smooth(duration: 0.25)) { appearanceRaw = appearance.next.rawValue }
             }
+            Button("Empezar de cero…") { startingOver = true }
             if auth.session != nil {
                 Divider()
                 Button("Cerrar sesión", role: .destructive) { sync.signOut() }

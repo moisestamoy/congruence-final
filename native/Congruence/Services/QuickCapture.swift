@@ -143,8 +143,12 @@ final class QuickCapture {
         }
         // Un monto con pocas palabras es un gasto de hoy, salvo que pidas nota.
         if !asNote, let gasto = QuickExpense.parse(limpio), let finances {
+            // Sale del banco que usaste la última vez, si separas por bancos:
+            // aquí no hay dónde elegirlo, y sin banco el saldo de ninguno se movería.
+            let ultimo = UserDefaults.standard.string(forKey: "fin.lastAccount")
+            let banco = finances.document.config.accounts.first { $0.id == ultimo }?.id
             finances.add(date: FinDate.todayKey(), type: .expense, amount: gasto.amount,
-                         category: gasto.category, isRecurring: false, note: gasto.what)
+                         category: gasto.category, isRecurring: false, note: gasto.what, account: banco)
             SoundEffects.shared.play(.pop, enabled: store.document.soundEnabled)
             flyAway()
             return
