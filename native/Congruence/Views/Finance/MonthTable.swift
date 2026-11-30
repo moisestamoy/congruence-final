@@ -127,7 +127,10 @@ struct MonthTable: View {
             amountCell(day.income, color: FinPalette.income) { onOpenDay(day.date) }
             amountCell(out, color: FinPalette.expense) { onOpenDay(day.date) }
 
-            DailyBudgetCell(value: day.plannedExpense) { onSetDaily(day.date, $0) }
+            // El atajo a 0 es para decir "ese día no gasté": con un gasto
+            // anotado ya no hace falta.
+            DailyBudgetCell(value: day.plannedExpense,
+                            canZero: day.realExpense == 0) { onSetDaily(day.date, $0) }
 
             // Al anotar algo, los saldos de los días siguientes cambian uno
             // tras otro: se ve hasta dónde llega la consecuencia.
@@ -190,8 +193,10 @@ struct MonthTable: View {
 /// tecla sin querer te cambiaría el presupuesto de ese día.
 private struct DailyBudgetCell: View {
     let value: Double
+    var canZero = false
     let onCommit: (Double) -> Void
 
+    @State private var hovering = false
     @State private var isEditing = false
     @State private var draft = ""
     @FocusState private var focused: Bool
@@ -231,6 +236,28 @@ private struct DailyBudgetCell: View {
         .padding(.horizontal, 4)
         .background(RoundedRectangle(cornerRadius: 4)
             .fill(isEditing ? FinPalette.daily.opacity(0.10) : .clear))
+        // "No gasté": un clic y el día queda en 0, sin abrir el campo.
+        .overlay(alignment: .leading) {
+            if canZero && value > 0 && hovering && !isEditing {
+                Button { onCommit(0) } label: {
+                    Text("0")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(FinPalette.daily)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(FinPalette.daily.opacity(0.14)))
+                        .overlay(Circle().stroke(FinPalette.daily.opacity(0.35), lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressable)
+                .help("No gasté ese día: poner en 0")
+                .accessibilityLabel("Poner el día en 0")
+                // Dentro de la celda, a la izquierda del número: si saliera
+                // de ella, al ir a buscarlo con el ratón desaparecería.
+                .offset(x: -2)
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .onHover { dentro in withAnimation(.smooth(duration: 0.12)) { hovering = dentro } }
     }
 
     private func commit() {
