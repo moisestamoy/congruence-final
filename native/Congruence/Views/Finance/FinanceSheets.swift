@@ -143,6 +143,7 @@ struct TransactionSheet: View {
     @State private var note: String
     @State private var isRecurring: Bool
     @State private var account: String?
+    @State private var creatingAccounts = false
     @State private var confirmingDelete = false
     /// El último banco usado: lo normal es pagar casi todo con el mismo.
     @AppStorage("fin.lastAccount") private var lastAccount = ""
@@ -270,6 +271,15 @@ struct TransactionSheet: View {
                     }
                     .scrollIndicators(.hidden)
                 }
+            } else {
+                // Sin bancos todavía: desde aquí mismo se pueden crear.
+                Button { creatingAccounts = true } label: {
+                    Label("Separar por bancos", systemImage: "building.columns")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.textFaint)
+                }
+                .buttonStyle(.pressable)
+                .sheet(isPresented: $creatingAccounts) { AccountsSheet() }
             }
 
             field("Descripción (opcional)") {

@@ -288,6 +288,8 @@ final class FinanceStore {
         var name: String
         var amount: Double
         var day: Int
+        /// El banco por el que entra o sale, si separas por bancos.
+        var account: String? = nil
     }
 
     /// Lo que arma el asistente de inicio de mes, en un solo paso.
@@ -321,10 +323,12 @@ final class FinanceStore {
         var eventos = document.events
         for l in lines where l.amount > 0 {
             let dia = min(max(l.day, 1), dias)
-            eventos.append(FinancialEvent(
+            var evento = FinancialEvent(
                 date: FinanceEngine.key(year, month, dia), type: l.type, amount: l.amount,
                 category: FinanceCategories.guess(l.name, income: l.type == .income),
-                isRecurring: true, note: l.name.isEmpty ? nil : l.name))
+                isRecurring: true, note: l.name.isEmpty ? nil : l.name)
+            evento.account = l.account
+            eventos.append(evento)
         }
         document.events = eventos
         commit()

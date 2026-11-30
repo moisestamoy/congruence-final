@@ -89,6 +89,14 @@ struct MonthStartSheet: View {
         var name: String = ""
         var amount: String = ""
         var day: String = "1"
+        /// El nombre del banco: los nuevos todavía no tienen id.
+        var bank: String = ""
+    }
+
+    /// Los bancos que escribiste en el paso del saldo.
+    private var bankNames: [String] {
+        guard splitting else { return [] }
+        return accounts.map { $0.name.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     private var monthName: String {
@@ -258,6 +266,31 @@ struct MonthStartSheet: View {
                         Text("día").font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                         DarkField(placeholder: "1", text: $line.day, width: 52)
                     }
+                    if !bankNames.isEmpty {
+                        // Por qué banco entra o sale: así el saldo de cada uno
+                        // se mueve solo cuando llega el día.
+                        Menu {
+                            ForEach(bankNames, id: \.self) { b in
+                                Button(b) { line.bank = b }
+                            }
+                            Divider()
+                            Button("Sin banco") { line.bank = "" }
+                        } label: {
+                            Text(bankNames.contains(line.bank) ? line.bank : "Banco")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(bankNames.contains(line.bank) ? FinPalette.accent : Palette.textFaint)
+                                .lineLimit(1)
+                                .padding(.horizontal, 10)
+                                .frame(height: 30)
+                                .background(Capsule().fill(Palette.fill(0.05)))
+                                .contentShape(Capsule())
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help(type == .income ? "A qué banco entra" : "De qué banco sale")
+                    }
                     Button {
                         withAnimation(.smooth(duration: 0.2)) {
                             lines.wrappedValue.removeAll { $0.id == line.id }
@@ -306,6 +339,9 @@ struct MonthStartSheet: View {
             let dia = isFuture ? FinanceEngine.key(target.year, target.month, 1) : FinDate.todayKey()
             store.setAccounts(bancos.map { (id: $0.accountId, name: $0.name, balance: $0.value ?? 0) }, asOf: dia)
         }
+        // Ya guardados, los bancos tienen id: las líneas lo llevan por nombre.
+        let idPorNombre = Dictionary(store.document.config.accounts.map { ($0.name, $0.id) },
+                                     uniquingKeysWith: { a, _ in a })
         store.startMonth(
             year: target.year, month: target.month,
             balance: bancos.isEmpty ? number(balance) : AccountRow.total(bancos),
@@ -313,7 +349,8 @@ struct MonthStartSheet: View {
             lines: lineas.compactMap { l, tipo in
                 guard let monto = number(l.amount), monto > 0 else { return nil }
                 return .init(type: tipo, name: l.name.trimmingCharacters(in: .whitespaces),
-                             amount: monto, day: Int(l.day) ?? 1)
+                             amount: monto, day: Int(l.day) ?? 1,
+                             account: bancos.isEmpty ? nil : idPorNombre[l.bank])
             })
         SoundEffects.shared.play(.bell, enabled: true)
         doneMonth = MonthStart.key(target)
