@@ -31,6 +31,19 @@ enum HabitReminder {
         return ok
     }
 
+    private static var pendiente = false
+
+    /// Para llamar en cada cambio de marcas: varias seguidas son una sola
+    /// pasada, y con el recordatorio apagado no hace nada.
+    static func rescheduleSoon(habits: HabitStore) {
+        guard isEnabled, !pendiente else { return }
+        pendiente = true
+        DispatchQueue.main.async {
+            pendiente = false
+            MainActor.assumeIsolated { reschedule(habits: habits) }
+        }
+    }
+
     @MainActor
     static func reschedule(habits: HabitStore, now: Date = Date()) {
         let centro = UNUserNotificationCenter.current()

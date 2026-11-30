@@ -326,13 +326,20 @@ enum QuickExpense {
         let category: String
     }
 
-    private static let monto = #"\$?\s*(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"#
+    private static let numero = #"(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"#
+    /// La moneda puede ir pegada adelante ("€5", "$8.50") o atrás, como
+    /// símbolo o como palabra ("5€", "5 eur", "12 euros"). Antes sólo se
+    /// entendía el "$": con la moneda en euros, "5€ café" se guardaba como
+    /// una nota del diario.
+    private static let antes = #"(?:(?:US|R)?\$|€|£|¥)?\s*"#
+    private static let despues = #"(?:\s*(?:(?:US|R)?\$|€|£|¥)|\s+(?:eur|euros?|usd|d[oó]lar(?:es)?|pesos?|cop|mxn|gbp|brl|libras?)(?![\p{L}\d]))?"#
+    private static let monto = antes + numero + despues
 
     static func parse(_ texto: String) -> Parsed? {
         let t = texto.trimmingCharacters(in: .whitespaces)
         let patrones = ["^" + monto + #"\s+(.+)$"#, #"^(.+?)\s+"# + monto + "$"]
         for (i, patron) in patrones.enumerated() {
-            guard let re = try? NSRegularExpression(pattern: patron),
+            guard let re = try? NSRegularExpression(pattern: patron, options: [.caseInsensitive]),
                   let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
                   let r1 = Range(m.range(at: 1), in: t), let r2 = Range(m.range(at: 2), in: t)
             else { continue }

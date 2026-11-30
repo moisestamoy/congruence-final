@@ -413,6 +413,13 @@ struct DiaryNote: JSONRecord, Identifiable {
 
     var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
 
+    /// El día al que pertenece, con el mismo corte de las 5 de la mañana que
+    /// los hábitos: lo escrito a la una de la madrugada es todavía de ayer.
+    /// Antes se agrupaba por fecha de calendario, y esa nota aparecía en un
+    /// día que no había empezado y le marcaba el hábito del Diario a mañana.
+    var dayDate: Date { HabitDay.current(date) }
+    var day: String { HabitDay.key(dayDate) }
+
     /// En qué aterrizó lo escrito. Campo propio de la app nativa.
     var landing: NoteLanding? {
         get {
@@ -434,7 +441,11 @@ struct DiaryNote: JSONRecord, Identifiable {
     /// inventar una hora exacta que nadie vivió.
     private static func stamp(for day: Date) -> Double {
         let cal = Calendar.current
-        if cal.isDateInToday(day) { return Date().timeIntervalSince1970 * 1000 }
+        // "Hoy" es el día del calendario o el día de hábitos en curso (de
+        // madrugada el Diario sigue en ayer): en los dos casos, la hora real.
+        if cal.isDateInToday(day) || HabitDay.key(day) == HabitDay.key(HabitDay.current()) {
+            return Date().timeIntervalSince1970 * 1000
+        }
         let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? day
         return noon.timeIntervalSince1970 * 1000
     }

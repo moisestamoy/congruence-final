@@ -85,9 +85,10 @@ struct TodayView: View {
         }
         #endif
         .sheet(isPresented: $editingReminder) { HabitReminderSheet() }
-        // Al marcar el primer hábito del día, el recordatorio de hoy se quita.
-        .onChange(of: store.congruence(on: HabitDay.key(HabitDay.current()))) { _, _ in
-            HabitReminder.reschedule(habits: store)
+        // Cambió el día con la app abierta: si estabas en "hoy", sigues en
+        // hoy. Si estabas mirando otro día, te quedas ahí.
+        .onChange(of: DayClock.shared.habitDay) { antes, _ in
+            if HabitDay.key(selectedDate) == antes { selectedDate = HabitDay.current() }
         }
         // El + de la barra del teléfono, en Hábitos, crea un hábito.
         .onChange(of: phonePlus.tick) { if !showPillars { isAddingHabit = true } }

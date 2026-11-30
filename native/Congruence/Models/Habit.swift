@@ -130,6 +130,17 @@ struct Habit: Codable, Identifiable, Hashable {
 
     var isDaily: Bool { weeklyTarget == nil }
 
+    /// El día desde el que existe (`yyyy-MM-dd`). Los hábitos de antes no lo
+    /// tienen y se comportan como siempre. Vive en `extras`: la web lo
+    /// conserva sin conocerlo.
+    var since: String? {
+        get { extras["since"]?.stringValue }
+        set {
+            if let newValue { extras["since"] = .string(newValue) }
+            else { extras.removeValue(forKey: "since") }
+        }
+    }
+
     /// Se cumple solo al escribir en el Diario. `diarySince` es el día desde
     /// el que cuenta: las notas viejas no fabrican historial hacia atrás.
     var isDiary: Bool { extras["source"]?.stringValue == "diary" }

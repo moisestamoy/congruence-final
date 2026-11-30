@@ -24,6 +24,8 @@ struct RootView: View {
     }
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         GeometryReader { geo in
             let compact = isCompact(width: geo.size.width)
             Group {

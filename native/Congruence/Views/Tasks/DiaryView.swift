@@ -22,6 +22,8 @@ struct DiaryView: View {
     private var sideMargin: CGFloat { isCompact ? 18 : 28 }
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(DateFormatter.es("EEEE, d 'de' MMMM 'de' yyyy").string(from: Date()).sentenceCased)
@@ -54,6 +56,10 @@ struct DiaryView: View {
         }
         // El + del teléfono y ⌘N: a escribir en el día de hoy.
         .onChange(of: phonePlus.tick) { write() }
+        // Día nuevo con el Diario abierto: si estabas en hoy, sigues en hoy.
+        .onChange(of: DayClock.shared.habitDay) { antes, _ in
+            if HabitDay.key(diaryDay) == antes { diaryDay = HabitDay.current() }
+        }
         // Vienes de tocar el hábito del Diario: el cursor ya te espera.
         .onAppear {
             guard UserDefaults.standard.bool(forKey: "diary.writeNow") else { return }

@@ -22,6 +22,18 @@ struct CongruenceApp: App {
         // Escribir en el Diario cumple su hábito: los dos stores se avisan.
         store.diaryDays = { [weak tasks] in tasks?.diaryDays() ?? [] }
         tasks.onNotesChange = { [weak store] in store?.syncDiary() }
+        // Marcar desde un widget, la barra de menú u otro dispositivo también
+        // quita el recordatorio de hoy.
+        // Día nuevo con la app abierta: el Diario puede cumplir su hábito y
+        // los recordatorios se corren un día.
+        DayClock.shared.onChange = { [weak store] in
+            guard let store else { return }
+            store.syncDiary()
+            MainActor.assumeIsolated { HabitReminder.reschedule(habits: store) }
+        }
+        store.onMarksChange = { [weak store] in
+            if let store { HabitReminder.rescheduleSoon(habits: store) }
+        }
         _store = State(initialValue: store)
         _finances = State(initialValue: finances)
         _tasks = State(initialValue: tasks)
@@ -75,6 +87,7 @@ struct CongruenceApp: App {
                 // desde otra app no lo mueve, y lo borrado en otro lado seguía
                 // en pantalla hasta reabrir. Se baja al volver y cada minuto.
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    DayClock.shared.check()
                     Task { await sync.refresh() }
                 }
                 // Un solo reloj por ventana. Como `Timer.publish` en el cuerpo de
@@ -83,6 +96,9 @@ struct CongruenceApp: App {
                 .task {
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .seconds(60))
+                        // Red de seguridad del cambio de día: si la Mac durmió
+                        // justo en el corte, se nota a más tardar en un minuto.
+                        DayClock.shared.check()
                         guard !Task.isCancelled, NSApplication.shared.isActive else { continue }
                         await sync.refresh()
                     }
@@ -91,6 +107,7 @@ struct CongruenceApp: App {
                 // Igual que la web al volver a la pestaña: al volver a la app, baja.
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
+                        DayClock.shared.check()
                         Task { await sync.refresh() }
                         HabitReminder.reschedule(habits: store)
                     }

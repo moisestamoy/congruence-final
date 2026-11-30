@@ -537,7 +537,7 @@ final class TaskStore {
     func diaryDays(minChars: Int = 25) -> Set<String> {
         Set(document.notes
             .filter { $0.content.trimmingCharacters(in: .whitespacesAndNewlines).count >= minChars }
-            .map { HabitDay.key($0.date) })
+            .map(\.day))
     }
 
     /// En qué terminó una nota: un paso, soltarlo, o una frase que te llevas.
@@ -560,7 +560,7 @@ final class TaskStore {
     func notes(on day: Date) -> [DiaryNote] {
         let key = HabitDay.key(day)
         return document.notes
-            .filter { HabitDay.key($0.date) == key }
+            .filter { $0.day == key }
             .sorted { $0.createdAt > $1.createdAt }
     }
 
@@ -570,7 +570,7 @@ final class TaskStore {
         var vistos = Set<String>()
         return document.notes
             .sorted { $0.createdAt > $1.createdAt }
-            .compactMap { vistos.insert(HabitDay.key($0.date)).inserted ? $0.date : nil }
+            .compactMap { vistos.insert($0.day).inserted ? $0.dayDate : nil }
     }
 
     func updateNote(_ id: String, title: String, content: String) {

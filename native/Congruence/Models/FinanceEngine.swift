@@ -344,6 +344,9 @@ enum FinanceEngine {
 
     static func stats(for month: MonthProjection, doc: FinancesDocument,
                       today: String = FinDate.todayKey()) -> MonthStats {
+        // Un mes anterior al inicio del ciclo no cuenta nada: ni fijos ni
+        // ingresos. Antes las tarjetas y la vista anual los sumaban igual.
+        if month.beforeStart { return MonthStats() }
         let prep = prepared(doc)
         let clave = "\(month.id)|\(today)"
         if let memo = prep.statsMemo[clave], memo.days == month.days { return memo.value }

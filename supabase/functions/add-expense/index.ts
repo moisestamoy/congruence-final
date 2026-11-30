@@ -18,16 +18,25 @@ const json = (status: number, body: unknown) =>
 const plain = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
-/** "12,50", "€12.50", "1.234,56" o un número. */
+/**
+ * "12,50", "€12.50", "1.234,56" o un número. Igual que la app: con un solo
+ * tipo de separador, tres cifras después del último son miles ("1.500" y
+ * "1,500" son mil quinientos); una o dos, decimales ("8,5", "8.50").
+ */
 function parseAmount(raw: unknown): number {
   if (typeof raw === 'number') return raw
   if (typeof raw !== 'string') return NaN
   let t = raw.replace(/[^\d.,-]/g, '')
-  if (t.includes(',') && t.includes('.')) {
-    // El último separador es el decimal.
-    t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')
-  } else {
-    t = t.replace(',', '.')
+  const last = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'))
+  if (last >= 0) {
+    const decimals = t.length - last - 1
+    const mixed = t.includes(',') && t.includes('.')
+    if (!mixed && decimals === 3) {
+      t = t.replace(/[.,]/g, '')
+    } else {
+      // El último separador es el decimal; los anteriores, miles.
+      t = t.slice(0, last).replace(/[.,]/g, '') + '.' + t.slice(last + 1)
+    }
   }
   return Math.abs(parseFloat(t))
 }

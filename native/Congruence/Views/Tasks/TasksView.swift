@@ -70,6 +70,8 @@ struct TasksView: View {
     @State private var noteWriteToken = 0
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         VStack(alignment: .leading, spacing: 0) {
             header
             tabs

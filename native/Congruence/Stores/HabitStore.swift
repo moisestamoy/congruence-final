@@ -7,7 +7,19 @@ final class HabitStore {
     /// agregue. Se guarda y se sube entero, sin perder campos.
     private(set) var document: HabitsDocument
 
-    var habits: [Habit] { document.habits }
+    /// Los hábitos vigentes. Los archivados siguen en el documento con su
+    /// historial, pero no se piden, no se listan y no cuentan en el anillo:
+    /// antes uno archivado desde la web le bajaba el porcentaje a cada día.
+    var habits: [Habit] {
+        let todos = document.habits
+        if let listo = derived.active { return listo }
+        let vigentes = todos.filter { !$0.isArchived }
+        derived.active = vigentes
+        return vigentes
+    }
+
+    /// Los archivados, para poder verlos y recuperarlos.
+    var archivedHabits: [Habit] { document.habits.filter { $0.isArchived } }
 
     /// Se llama después de cada cambio hecho acá (no de los que llegan de la
     /// nube). La sincronización se engancha acá para subir.
@@ -15,6 +27,10 @@ final class HabitStore {
     /// Los días que tienen una nota de verdad en el Diario. Lo da la app al
     /// arrancar; el hábito del diario se cumple con esto.
     @ObservationIgnored var diaryDays: (() -> Set<String>)?
+    /// Se llama cuando cambian las marcas, vengan de acá, de un widget o de
+    /// la nube. El recordatorio del día se engancha acá: antes sólo se quitaba
+    /// con la pantalla de Hábitos abierta.
+    @ObservationIgnored var onMarksChange: (() -> Void)?
 
     private let fileURL: URL
     @ObservationIgnored private lazy var writer = DiskWriter(url: fileURL)
@@ -22,6 +38,7 @@ final class HabitStore {
     /// Lo que se calcula a partir del historial. Se vacía en cada cambio del
     /// documento, venga de acá o de la nube.
     private struct Derived {
+        var active: [Habit]?
         var congruence: [String: Int] = [:]
         var streak: [String: Int] = [:]
         var ninety: [String: Int] = [:]
@@ -36,6 +53,7 @@ final class HabitStore {
     private func invalidate() {
         derived = Derived()
         revision &+= 1
+        onMarksChange?()
     }
 
     /// El archivo local existía pero no se pudo leer: lo que hay en memoria no
@@ -163,6 +181,9 @@ final class HabitStore {
     }
 
     func add(_ habit: Habit) {
+        var habit = habit
+        // Desde hoy: los días anteriores no lo pedían, así que no bajan.
+        if habit.since == nil { habit.since = HabitDay.key(HabitDay.current()) }
         document.habits.append(habit)
         commit()
         syncDiary()
@@ -208,7 +229,16 @@ final class HabitStore {
         if removingHabits {
             document.habits = []
         } else {
-            for i in document.habits.indices { document.habits[i].logs = [:] }
+            let hoy = HabitDay.key(HabitDay.current())
+            for i in document.habits.indices {
+                document.habits[i].logs = [:]
+                // El Diario vuelve a contar desde hoy. Si no, la siguiente
+                // pasada volvía a marcar cada día viejo con nota y la racha
+                // borrada reaparecía sola.
+                if document.habits[i].isDiary {
+                    document.habits[i].extras["diarySince"] = .string(hoy)
+                }
+            }
         }
         commit()
     }
@@ -276,22 +306,28 @@ final class HabitStore {
         var completed = 0
         var applicable = 0
         var hasAnyLog = false
+        var cubiertos = 0
 
         let date = HabitDay.formatter.date(from: day) ?? Date()
         for habit in habits {
             let log = habit.logs[day]
             if log != nil { hasAnyLog = true }
             if log?.isPaused == true { continue }
+            // Un día anterior a que el hábito existiera no lo pedía. Si ese
+            // día tiene una marca (la pusiste hacia atrás), sí cuenta.
+            if log == nil, let desde = habit.since, day < desde { continue }
             // Un hábito semanal que ya llegó a su mínimo sale del cálculo:
             // no se cumplió hoy, pero tampoco se está faltando a nada. Si
             // contara como pendiente, cumplir el objetivo bajaría el anillo.
             if habit.weeklyTarget != nil, log?.completed != true,
-               weeklyMet(habit, on: date) { continue }
+               weeklyMet(habit, on: date) { cubiertos += 1; continue }
             applicable += 1
             if log?.completed == true { completed += 1 }
         }
 
-        if !hasAnyLog { return 0 }
+        // Sin marcas y sin nada que pedir porque lo semanal ya está cubierto:
+        // no es un día en cero, es un día que no pedía nada. No corta la racha.
+        if !hasAnyLog { return applicable == 0 && cubiertos > 0 ? -1 : 0 }
         if applicable == 0 { return -1 }
         return Int((Double(completed) / Double(applicable) * 100).rounded())
     }

@@ -117,6 +117,8 @@ struct WidgetSync: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         let snap = WidgetBridge.snapshot(habits: habits, tasks: tasks, finances: finances)
         Color.clear
             // Se publica cuando el resumen deja de cambiar un segundo: escribir

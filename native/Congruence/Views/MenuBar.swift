@@ -30,6 +30,8 @@ struct MenuBarContent: View {
     private var today: Int { habits.congruence(on: HabitDay.key(HabitDay.current())) }
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider().overlay(Palette.hairlineFaint)
@@ -192,6 +194,8 @@ private struct MenuBarTasks: View {
     @State private var dictating = false
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         let secciones = TaskStore.byTier(store.pending())
         VStack(alignment: .leading, spacing: 10) {
             if composing != nil {
@@ -334,6 +338,8 @@ private struct MenuBarNotes: View {
     @FocusState private var writing: Bool
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         let notas = store.notes(on: HabitDay.current())
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .trailing, spacing: 6) {
@@ -418,6 +424,8 @@ struct MenuBarLabel: View {
     private var today: Int { habits.congruence(on: HabitDay.key(HabitDay.current())) }
 
     var body: some View {
+        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
+        let _ = DayClock.shared.stamp
         HStack(spacing: 4) {
             Image(systemName: "circle.circle")
             Text(today < 0 ? "—" : "\(today)%")
