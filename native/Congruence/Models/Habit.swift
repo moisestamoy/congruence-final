@@ -123,6 +123,22 @@ struct Habit: Codable, Identifiable, Hashable {
 
     var isDaily: Bool { weeklyTarget == nil }
 
+    /// Se cumple solo al escribir en el Diario. `diarySince` es el día desde
+    /// el que cuenta: las notas viejas no fabrican historial hacia atrás.
+    var isDiary: Bool { extras["source"]?.stringValue == "diary" }
+
+    var diarySince: String? { extras["diarySince"]?.stringValue }
+
+    mutating func setDiary(_ on: Bool, since day: String) {
+        if on {
+            extras["source"] = .string("diary")
+            if diarySince == nil { extras["diarySince"] = .string(day) }
+        } else {
+            extras.removeValue(forKey: "source")
+            extras.removeValue(forKey: "diarySince")
+        }
+    }
+
     /// El pilar al que sirve, si es la acción mínima de alguno. Mismo campo
     /// `pillar` que la web; vive en `extras` como la frecuencia.
     var pillar: PillarId? {

@@ -19,6 +19,10 @@ struct CongruenceApp: App {
         let tasks = TaskStore()
         let pillars = PillarStore()
         let auth = AuthService()
+        // Escribir en el Diario cumple su hábito: los dos stores se avisan.
+        store.diaryDays = { [weak tasks] in tasks?.diaryDays() ?? [] }
+        tasks.onNotesChange = { [weak store] in store?.syncDiary() }
+        store.syncDiary()
         _store = State(initialValue: store)
         _finances = State(initialValue: finances)
         _tasks = State(initialValue: tasks)

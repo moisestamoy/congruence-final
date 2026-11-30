@@ -4,6 +4,9 @@ import SwiftUI
 /// Tareas, porque no es algo que se cumple ni se tacha.
 struct DiaryView: View {
     @Environment(TaskStore.self) private var store
+    @Environment(HabitStore.self) private var habits
+    /// La invitación a volverlo hábito se ofrece una vez.
+    @AppStorage("diary.habitOffer.dismissed") private var offerDismissed = false
     @Environment(\.isCompact) private var isCompact
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.phonePlus) private var phonePlus
@@ -38,7 +41,10 @@ struct DiaryView: View {
             Divider().overlay(Palette.hairlineFaint)
 
             ScrollView {
-                page
+                VStack(alignment: .leading, spacing: 18) {
+                    page
+                    if habits.diaryHabit == nil && !offerDismissed { habitOffer }
+                }
                     .padding(.vertical, 28)
                     .frame(maxWidth: 672, alignment: .leading)
                     .padding(.horizontal, sideMargin)
@@ -48,11 +54,59 @@ struct DiaryView: View {
         }
         // El + del teléfono y ⌘N: a escribir en el día de hoy.
         .onChange(of: phonePlus.tick) { write() }
+        // Vienes de tocar el hábito del Diario: el cursor ya te espera.
+        .onAppear {
+            guard UserDefaults.standard.bool(forKey: "diary.writeNow") else { return }
+            UserDefaults.standard.set(false, forKey: "diary.writeNow")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { write() }
+        }
         .background {
             Button("") { write() }
                 .keyboardShortcut("n", modifiers: .command)
                 .opacity(0)
         }
+    }
+
+    /// Abajo de las notas, nunca en la caja de escribir: ahí no va nada que
+    /// se parezca a una obligación.
+    private var habitOffer: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "book.closed")
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.accent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("¿Quieres que escribir cuente como hábito?")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                Text("Se cumple solo el día que escribes. Nada que marcar.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textFaint)
+            }
+            Spacer(minLength: 8)
+            Button("Ahora no") { withAnimation(.smooth(duration: 0.2)) { offerDismissed = true } }
+                .buttonStyle(.pressable)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Palette.textMuted)
+            Button("Crear hábito") { createHabit() }
+                .buttonStyle(.pressable)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Palette.accent)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Palette.fill(0.035)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.hairlineFaint, lineWidth: 1))
+    }
+
+    private func createHabit() {
+        var habit = Habit(id: UUID().uuidString, title: "NOTA DIARIA",
+                          subtitle: "Bajar a tierra lo que traigo en la cabeza",
+                          type: .boolean, goal: 1, unit: nil, color: "#818cf8", icon: "📓",
+                          identityAxis: .emotional, logs: [:], isDemo: false)
+        habit.pillar = .mental
+        habit.setDiary(true, since: HabitDay.key(HabitDay.current()))
+        withAnimation(.smooth(duration: 0.25)) { habits.add(habit) }
+        SoundEffects.shared.play(.bell, enabled: store.document.soundEnabled)
     }
 
     private func write() {

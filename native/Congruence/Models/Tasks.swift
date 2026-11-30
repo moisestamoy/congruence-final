@@ -360,6 +360,30 @@ struct TaskGroup: JSONRecord, Identifiable {
     var color: String { get { string("color") ?? "#3aada8" } set { set("color", .string(newValue)) } }
 }
 
+/// Lo que se hace con lo que se escribió, para que no quede en desahogo.
+struct NoteLanding: Equatable {
+    enum Kind: String { case step, release, takeaway }
+    var kind: Kind
+    var text: String
+
+    /// La línea que se lee al pie de la nota.
+    var line: String {
+        switch kind {
+        case .step:     return "Paso: \(text)"
+        case .release:  return "Soltado"
+        case .takeaway: return text
+        }
+    }
+
+    var symbol: String {
+        switch kind {
+        case .step:     return "arrow.right"
+        case .release:  return "wind"
+        case .takeaway: return "quote.opening"
+        }
+    }
+}
+
 /// Una nota del diario.
 struct DiaryNote: JSONRecord, Identifiable {
     var raw: [String: JSONValue]
@@ -383,6 +407,22 @@ struct DiaryNote: JSONRecord, Identifiable {
     var updatedAt: Double { get { double("updatedAt") ?? 0 } set { set("updatedAt", .number(newValue)) } }
 
     var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
+
+    /// En qué aterrizó lo escrito. Campo propio de la app nativa.
+    var landing: NoteLanding? {
+        get {
+            guard let o = raw["landing"]?.objectValue,
+                  let kind = o["kind"]?.stringValue.flatMap(NoteLanding.Kind.init) else { return nil }
+            return NoteLanding(kind: kind, text: o["text"]?.stringValue ?? "")
+        }
+        set {
+            if let newValue {
+                raw["landing"] = .object(["kind": .string(newValue.kind.rawValue), "text": .string(newValue.text)])
+            } else {
+                raw.removeValue(forKey: "landing")
+            }
+        }
+    }
 
     /// Si escribes en un día pasado, la nota se fecha a mediodía de ese día;
     /// si es hoy, lleva la hora real. Así una nota de ayer queda en ayer sin

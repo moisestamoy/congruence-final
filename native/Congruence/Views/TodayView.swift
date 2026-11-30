@@ -134,7 +134,9 @@ struct TodayView: View {
                 : 380
             let sideW: CGFloat = showSidePanels ? 344 : 0
             let ringW = max(220, w - 48 - sideW - habitsW - 24)
-            let ringSize = ringDiameter(width: ringW, height: geo.size.height - 48)
+            // Un poco menos que todo lo que entra: el anillo respira y no
+            // toca los paneles de los lados.
+            let ringSize = ringDiameter(width: ringW, height: geo.size.height - 48) * 0.88
 
             if showTwoColumns {
                 HStack(alignment: .center, spacing: 24) {
@@ -560,6 +562,14 @@ struct TodayView: View {
     /// Marcar un hábito numérico desde la fila lo lleva a la meta (o a cero si
     /// ya estaba cumplido); los botones +/- siguen sirviendo para el detalle.
     private func toggle(_ habit: Habit) {
+        // El del diario no se marca: se cumple escribiendo. Tocarlo te lleva.
+        if habit.isDiary {
+            UserDefaults.standard.set(true, forKey: "diary.writeNow")
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                UserDefaults.standard.set(AppSection.diary.rawValue, forKey: "section")
+            }
+            return
+        }
         guard habit.type == .numeric else {
             store.toggle(habit.id, on: dayKey)
             return

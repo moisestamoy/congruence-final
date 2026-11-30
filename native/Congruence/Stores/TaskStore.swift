@@ -6,6 +6,8 @@ final class TaskStore {
     private(set) var document: TasksDocument
 
     @ObservationIgnored var onLocalChange: (() -> Void)?
+    /// Cambió algo en el Diario: el hábito de escribir se pone al día.
+    @ObservationIgnored var onNotesChange: (() -> Void)?
 
     private let fileURL: URL
 
@@ -54,6 +56,7 @@ final class TaskStore {
     func adoptRemote(_ remote: TasksDocument) {
         document = remote
         writeToDisk()
+        onNotesChange?()
     }
 
     // MARK: - Listas (mismas reglas que ToDoPage.tsx)
@@ -476,6 +479,21 @@ final class TaskStore {
         document.notes.insert(DiaryNote(title: title, content: content, on: day), at: 0)
         document.notes.sort { $0.createdAt > $1.createdAt }
         commit()
+        onNotesChange?()
+    }
+
+    /// Los días con una nota de verdad: una frase, no dos palabras sueltas.
+    func diaryDays(minChars: Int = 25) -> Set<String> {
+        Set(document.notes
+            .filter { $0.content.trimmingCharacters(in: .whitespacesAndNewlines).count >= minChars }
+            .map { HabitDay.key($0.date) })
+    }
+
+    /// En qué terminó una nota: un paso, soltarlo, o una frase que te llevas.
+    func setLanding(_ landing: NoteLanding?, for id: String?) {
+        guard let id, let i = document.notes.firstIndex(where: { $0.id == id }) else { return }
+        document.notes[i].landing = landing
+        commit()
     }
 
     /// La nota que se acaba de terminar de escribir, para que en la lista
@@ -510,10 +528,12 @@ final class TaskStore {
         document.notes[i].content = content
         document.notes[i].updatedAt = Date().timeIntervalSince1970 * 1000
         commit()
+        onNotesChange?()
     }
 
     func removeNote(_ id: String) {
         document.notes.removeAll { $0.id == id }
         commit()
+        onNotesChange?()
     }
 }

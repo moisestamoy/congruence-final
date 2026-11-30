@@ -27,6 +27,7 @@ struct HabitEditorSheet: View {
     @State private var axis: IdentityAxis
     @State private var weeklyTarget: Int?
     @State private var pillar: PillarId?
+    @State private var isDiary = false
     @State private var confirmingDelete = false
 
     init(existing: Habit? = nil,
@@ -46,6 +47,7 @@ struct HabitEditorSheet: View {
         _axis = State(initialValue: existing?.identityAxis ?? .physical)
         _weeklyTarget = State(initialValue: existing?.weeklyTarget)
         _pillar = State(initialValue: existing?.pillar ?? initialPillar)
+        _isDiary = State(initialValue: existing?.isDiary ?? false)
     }
 
     private var trimmed: String {
@@ -218,13 +220,25 @@ struct HabitEditorSheet: View {
 
                 section("Cómo se cumple") {
                     HStack(spacing: 8) {
-                        Chip(label: "Sí o no", isSelected: !isNumeric, tint: tint) {
+                        Chip(label: "Sí o no", isSelected: !isNumeric && !isDiary, tint: tint) {
+                            isNumeric = false
+                            isDiary = false
+                        }
+                        Chip(label: "Una cantidad", isSelected: isNumeric && !isDiary, tint: tint) {
+                            isNumeric = true
+                            isDiary = false
+                        }
+                        Chip(label: "Al escribir en el Diario", isSelected: isDiary, tint: tint) {
+                            isDiary = true
                             isNumeric = false
                         }
-                        Chip(label: "Una cantidad", isSelected: isNumeric, tint: tint) {
-                            isNumeric = true
-                        }
                         Spacer()
+                    }
+                    if isDiary {
+                        Text("Se cumple solo el día que escribes una nota en el Diario. No se marca a mano: tocarlo te lleva a escribir.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Palette.textFaint)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -291,6 +305,7 @@ struct HabitEditorSheet: View {
         )
         habit.weeklyTarget = weeklyTarget
         habit.pillar = pillar
+        habit.setDiary(isDiary, since: HabitDay.key(HabitDay.current()))
         onSave(habit)
         dismiss()
     }

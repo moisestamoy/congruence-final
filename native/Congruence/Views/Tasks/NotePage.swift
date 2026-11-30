@@ -108,7 +108,12 @@ struct NotePage: View {
 
             ForEach(plan.sections, id: \.group.id) { s in
                 let cerrado = cerrados.contains(s.group.id)
-                SectionTitle(group: s.group, count: s.tasks.count, collapsed: cerrado) {
+                SectionTitle(group: s.group, count: s.tasks.count, collapsed: cerrado,
+                             onAdd: {
+                                 // Una línea nueva al final del grupo, abriéndolo si estaba cerrado.
+                                 if cerrado { toggleCollapsed(s.group.id) }
+                                 if let ultima = s.tasks.last { openGap(after: ultima) }
+                             }) {
                     toggleCollapsed(s.group.id)
                 }
                 .padding(.top, 16)
@@ -204,8 +209,10 @@ private struct SectionTitle: View {
     let group: TaskGroup
     let count: Int
     let collapsed: Bool
+    var onAdd: () -> Void = {}
     let onToggle: () -> Void
 
+    @Environment(\.isCompact) private var isCompact
     @State private var hovering = false
 
     var body: some View {
@@ -230,6 +237,21 @@ private struct SectionTitle: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Agregar a este grupo sin bajar hasta su última línea.
+        .overlay(alignment: .trailing) {
+            Button(action: onAdd) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.tint(group.color))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.tint(group.color).opacity(0.12)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressable)
+            .opacity(hovering || isCompact ? 1 : 0)
+            .help("Agregar una tarea a \(group.name)")
+            .accessibilityLabel("Agregar una tarea a \(group.name)")
+        }
         .onHover { hovering = $0 }
         .accessibilityLabel("\(group.name), \(count) tareas")
         .accessibilityHint(collapsed ? "Abrir" : "Cerrar")
@@ -298,8 +320,7 @@ private enum Typed {
 
 private struct NoteLine: View {
     let task: TodoTask
-    /// Bajo el título de su grupo la etiqueta sobra: sólo sale al pasar el
-    /// ratón, para poder cambiarla.
+    /// Bajo el título de su grupo la etiqueta sobra.
     var quietGroup = false
     /// En las pestañas Semana y Mes la marca sobra: todas la tienen.
     var showsFocus = true
@@ -409,10 +430,13 @@ private struct NoteLine: View {
                 .foregroundStyle(vencida ? Palette.negative : Palette.textFaint)
                 .fixedSize()
         }
-        GroupChoice(groupId: task.groupId, showsEmpty: hovering || isCompact || isFocused) { nuevo in
-            store.setGroup(nuevo, for: [task.id])
+        // Bajo el título de su grupo la etiqueta no va: ya lo dice el título.
+        // Cambiarla queda en el clic derecho, "Mover a".
+        if !quietGroup {
+            GroupChoice(groupId: task.groupId, showsEmpty: hovering || isCompact || isFocused) { nuevo in
+                store.setGroup(nuevo, for: [task.id])
+            }
         }
-        .opacity(quietGroup && !hovering && !isFocused ? 0 : 1)
         if hovering || isCompact {
             Button(action: onEdit) {
                 Image(systemName: "ellipsis")

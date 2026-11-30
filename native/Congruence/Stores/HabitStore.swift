@@ -12,6 +12,9 @@ final class HabitStore {
     /// Se llama después de cada cambio hecho acá (no de los que llegan de la
     /// nube). La sincronización se engancha acá para subir.
     @ObservationIgnored var onLocalChange: (() -> Void)?
+    /// Los días que tienen una nota de verdad en el Diario. Lo da la app al
+    /// arrancar; el hábito del diario se cumple con esto.
+    @ObservationIgnored var diaryDays: (() -> Set<String>)?
 
     private let fileURL: URL
 
@@ -74,6 +77,7 @@ final class HabitStore {
     func adoptRemote(_ remote: HabitsDocument) {
         document = remote
         writeToDisk()
+        syncDiary()
     }
 
     // MARK: - Mutaciones
@@ -121,6 +125,34 @@ final class HabitStore {
     func add(_ habit: Habit) {
         document.habits.append(habit)
         commit()
+        syncDiary()
+    }
+
+    var diaryHabit: Habit? { document.habits.first { $0.isDiary && !$0.isArchived } }
+
+    /// Pone al día el hábito del diario: cumplido en los días con nota,
+    /// desmarcado si la nota ya no está. Sólo toca las marcas que puso él
+    /// (`auto`): una pausa o una marca hecha a mano se respetan.
+    func syncDiary() {
+        guard let dias = diaryDays?(),
+              let i = document.habits.firstIndex(where: { $0.isDiary && !$0.isArchived }) else { return }
+        let desde = document.habits[i].diarySince ?? ""
+        var logs = document.habits[i].logs
+        var cambio = false
+        for dia in dias where dia >= desde {
+            if let l = logs[dia], l.completed || l.isPaused { continue }
+            var log = HabitLog(date: dia, completed: true)
+            log.extras["auto"] = .string("diary")
+            logs[dia] = log
+            cambio = true
+        }
+        for (dia, l) in logs where l.extras["auto"]?.stringValue == "diary" && !dias.contains(dia) {
+            logs.removeValue(forKey: dia)
+            cambio = true
+        }
+        guard cambio else { return }
+        document.habits[i].logs = logs
+        commit()
     }
 
     /// Pone o quita el pilar al que sirve un hábito.
@@ -157,10 +189,12 @@ final class HabitStore {
         // frecuencia sí la edita esta hoja, así que esa pasa por encima.
         merged.weeklyTarget = edited.weeklyTarget
         merged.pillar = edited.pillar
+        merged.setDiary(edited.isDiary, since: HabitDay.key(HabitDay.current()))
         merged.archived = document.habits[i].archived
         merged.isDemo = false
         document.habits[i] = merged
         commit()
+        syncDiary()
     }
 
     /// Mueve un hábito una posición arriba (-1) o abajo (+1).

@@ -114,6 +114,8 @@ struct NoteComposer: View {
     /// sin tener que releer la nota guardada.
     @State private var lastWritten = ""
     @State private var askingAction = false
+    @State private var askingTakeaway = false
+    @State private var takeawayText = ""
     @State private var actionText = ""
     @State private var actionDate: Date?
     @FocusState private var writing: Bool
@@ -458,31 +460,95 @@ struct NoteComposer: View {
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: Radius.control).fill(Palette.fill(0.05)))
+            } else if askingTakeaway {
+                VStack(alignment: .leading, spacing: 8) {
+                    NoteField(placeholder: "Lo que aprendí, agradezco o decido", text: $takeawayText,
+                              size: 13, weight: .medium)
+                        .focused($editingAction)
+                        .onSubmit { saveTakeaway() }
+                    HStack(spacing: 8) {
+                        Spacer()
+                        Button("Volver") {
+                            withAnimation(.smooth(duration: 0.2)) { askingTakeaway = false }
+                        }
+                        .buttonStyle(.pressable)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.textMuted)
+                        Button("Guardar frase") { saveTakeaway() }
+                            .buttonStyle(.pressable)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(takeawayText.trimmingCharacters(in: .whitespaces).isEmpty
+                                             ? Palette.textFaint : Palette.accent)
+                            .disabled(takeawayText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: Radius.control).fill(Palette.fill(0.05)))
             } else {
-                HStack(spacing: 12) {
-                    Text("¿Algo de esto necesita una próxima acción?")
+                // Bajarlo a tierra: que no quede sólo en desahogo. Tres
+                // salidas, y cerrar sin elegir también vale.
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("¿En qué lo aterrizas?")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.textMuted)
-                    Spacer()
-                    Button("No, déjalo escrito") { reset() }
-                        .buttonStyle(.pressable)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Palette.accent)
-                    Button("Sí") {
-                        // Si al escribir apareció algo con forma de compromiso,
-                        // la app lo propone ya escrito.
-                        actionText = DiaryPrompt.findPromise(in: lastWritten) ?? ""
-                        withAnimation(.smooth(duration: 0.2)) { askingAction = true }
-                        editingAction = true
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { landingButtons; Spacer(minLength: 0) }
+                        VStack(alignment: .leading, spacing: 8) { landingButtons }
                     }
-                    .buttonStyle(.pressable)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.textMuted)
                 }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
+    }
+
+    @ViewBuilder
+    private var landingButtons: some View {
+        landingButton("Un paso", "arrow.right", hint: "Una acción concreta, a Tareas") {
+            // Si al escribir apareció algo con forma de compromiso, la app
+            // lo propone ya escrito.
+            actionText = DiaryPrompt.findPromise(in: lastWritten) ?? ""
+            withAnimation(.smooth(duration: 0.2)) { askingAction = true }
+            editingAction = true
+        }
+        landingButton("Lo suelto", "wind", hint: "No depende de mí, o no hay nada que hacer") {
+            store.setLanding(NoteLanding(kind: .release, text: ""), for: savedId)
+            reset()
+        }
+        landingButton("Una frase", "quote.opening", hint: "Lo que me llevo de esto") {
+            withAnimation(.smooth(duration: 0.2)) { askingTakeaway = true }
+            editingAction = true
+        }
+        Button("Solo dejarlo escrito") { reset() }
+            .buttonStyle(.pressable)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Palette.textFaint)
+    }
+
+    private func landingButton(_ title: String, _ symbol: String, hint: String,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+                Text(title).font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(Palette.accent)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(Capsule().fill(Palette.accent.opacity(0.10)))
+            .overlay(Capsule().stroke(Palette.accent.opacity(0.25), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.pressable)
+        .help(hint)
+    }
+
+    private func saveTakeaway() {
+        let texto = takeawayText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !texto.isEmpty else { return }
+        store.setLanding(NoteLanding(kind: .takeaway, text: texto), for: savedId)
+        SoundEffects.shared.play(.bell, enabled: store.document.soundEnabled)
+        reset()
     }
 
     private func createAction() {
@@ -492,6 +558,7 @@ struct NoteComposer: View {
         store.addTask(text: texto, priority: .normal,
                       deadline: actionDate.map(HabitDay.key), groupId: nil,
                       fromNote: savedId)
+        store.setLanding(NoteLanding(kind: .step, text: texto), for: savedId)
         reset()
     }
 
@@ -608,6 +675,8 @@ struct NoteComposer: View {
         actionText = ""
         actionDate = nil
         askingAction = false
+        askingTakeaway = false
+        takeawayText = ""
         helpLevel = 0
         sweepIndex = nil
         answering = nil
@@ -711,6 +780,20 @@ struct NoteCard: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .inkReveal(trigger: inkToken)
+            }
+
+            // En qué aterrizó: se lee al releer el día.
+            if !expanded, let landing = note.landing {
+                HStack(spacing: 6) {
+                    Image(systemName: landing.symbol)
+                        .font(.system(size: 9, weight: .bold))
+                    Text(landing.line)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .foregroundStyle(Palette.accent.opacity(0.9))
+                .padding(.top, 2)
             }
         }
         .padding(16)
