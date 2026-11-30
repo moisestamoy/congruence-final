@@ -33,6 +33,7 @@ struct TodayView: View {
     @State private var selectedDate: Date = HabitDay.current()
     @State private var isAddingHabit = false
     @Environment(\.phonePlus) private var phonePlus
+    @Environment(\.colorScheme) private var homeScheme
     @State private var editingReminder = false
     @AppStorage(HabitReminder.enabledKey) private var reminderOn = false
     /// Los Pilares no están en la barra: se entra tocando el anillo.
@@ -186,7 +187,10 @@ struct TodayView: View {
                     case "E6": variantE6
                     case "E7": compactHome(dark: true)
                     case "E8": compactHome(dark: false)
-                    default: phoneHome
+                    // La elegida: la compacta, en claro u oscuro según el teléfono.
+                    // Las demás quedan sólo para compararlas con -homeVariant.
+                    case "clasica": phoneHome
+                    default: compactHome(dark: homeScheme == .dark)
                     }
                 } else {
                     ScrollView {
