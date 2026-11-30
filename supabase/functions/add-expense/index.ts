@@ -1,171 +1,131 @@
 // @ts-nocheck
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const ALLOWED_ORIGINS = [
-  Deno.env.get('APP_URL') ?? '',
-  'http://localhost:5173',
-  'http://localhost:4173',
-].filter(Boolean)
+// El atajo del iPhone: anota un gasto al pagar. La clave vive en los secretos
+// de Supabase (SHORTCUT_KEY), no en el código.
+const SHORTCUT_KEY = Deno.env.get('SHORTCUT_KEY') ?? ''
+const USER_ID = Deno.env.get('SHORTCUT_USER_ID') ?? 'c4e734ed-ffce-41bb-befd-4b9092a7ad51'
 
-function getCorsHeaders(origin: string | null) {
-  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
-  return {
-    'Access-Control-Allow-Origin': allowed,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Vary': 'Origin',
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-shortcut-key',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+
+const plain = (s: string) =>
+  s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** "12,50", "€12.50", "1.234,56" o un número. */
+function parseAmount(raw: unknown): number {
+  if (typeof raw === 'number') return raw
+  if (typeof raw !== 'string') return NaN
+  let t = raw.replace(/[^\d.,-]/g, '')
+  if (t.includes(',') && t.includes('.')) {
+    // El último separador es el decimal.
+    t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')
+  } else {
+    t = t.replace(',', '.')
   }
+  return Math.abs(parseFloat(t))
+}
+
+/** YYYY-MM-DD de lo que mande Atajos: ISO, "30/11/2026", o nada (hoy). */
+function parseDate(raw: unknown, tz: string): string | null {
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date())
+  if (raw == null || raw === '') return today()
+  if (typeof raw !== 'string') return null
+  const t = raw.trim()
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`
+  m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/)
+  if (m) {
+    const y = m[3].length === 2 ? `20${m[3]}` : m[3]
+    return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
+  }
+  return null
+}
+
+/** El banco cuyo nombre coincide con lo que mandó el atajo (la tarjeta, por ejemplo). */
+function matchAccount(accounts: any[], hint: unknown): string | undefined {
+  if (typeof hint !== 'string' || !hint.trim() || !Array.isArray(accounts)) return undefined
+  const h = plain(hint)
+  const named = accounts.filter(a => a && typeof a.name === 'string' && a.id)
+  const exact = named.find(a => plain(a.name) === h)
+  if (exact) return exact.id
+  // El nombre más largo primero: "Revolut Business" antes que "Revolut".
+  const byLength = [...named].sort((a, b) => b.name.length - a.name.length)
+  return byLength.find(a => h.includes(plain(a.name)) || plain(a.name).includes(h))?.id
 }
 
 Deno.serve(async (req: Request) => {
-  const origin = req.headers.get('Origin')
-  const corsHeaders = getCorsHeaders(origin)
-
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
-
-  if (req.method !== 'POST') {
-    return new Response(
-      JSON.stringify({ error: 'Method not allowed' }),
-      { status: 405, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-  }
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method !== 'POST') return json(405, { error: 'Method not allowed' })
 
   try {
-    // ── 1. Auth: validate JWT from Authorization header ────────────────────
-    const authHeader = req.headers.get('Authorization')
-    if (!authHeader?.startsWith('Bearer ')) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized: missing token' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!
-    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-
-    // Verify JWT using the caller's token
-    const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: authHeader } }
-    })
-
-    const { data: { user }, error: authError } = await callerClient.auth.getUser()
-
-    if (authError || !user) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized: invalid token' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // ── 2. Validate input ─────────────────────────────────────────────────
     const body = await req.json()
-    const { category, date, note } = body
-    // Coerce amount: accept both number (1.5) and string ("1.5" / "1,5") from iOS Shortcuts
-    const rawAmount = body.amount
-    const amount = typeof rawAmount === 'string'
-      ? parseFloat(rawAmount.replace(',', '.'))  // handle comma decimal separator
-      : Number(rawAmount)
-    const errors: string[] = []
 
-    if (isNaN(amount) || amount <= 0 || amount > 1_000_000) {
-      errors.push('amount must be a positive number less than 1,000,000')
-    }
+    // ── Quién llama: la clave del atajo, o una sesión de la app ────────────
+    const authHeader = req.headers.get('Authorization') ?? ''
+    const sent = body.token ?? req.headers.get('x-shortcut-key') ?? ''
+    let userId = USER_ID
+    let ok = SHORTCUT_KEY !== '' && sent === SHORTCUT_KEY
 
-    if (!category || typeof category !== 'string' || category.trim() === '') {
-      errors.push('category is required')
-    }
-
-    const dateRegex = /^\d{4}-\d{2}-\d{2}$/
-    if (!date || !dateRegex.test(date)) {
-      errors.push('date must be in YYYY-MM-DD format')
-    } else {
-      const parsed = new Date(date)
-      if (isNaN(parsed.getTime())) {
-        errors.push('date is not a valid date')
-      }
-    }
-
-    if (errors.length > 0) {
-      return new Response(
-        JSON.stringify({ error: 'Validation failed', details: errors }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // ── 3. Build new expense ──────────────────────────────────────────────
-    const newExpense = {
-      id: crypto.randomUUID(),
-      date: date.trim(),
-      amount: Math.round(amount * 100) / 100,  // preserve up to 2 decimal places
-      category: category.trim(),
-      ...(note && typeof note === 'string' && note.trim() !== '' ? { note: note.trim() } : {}),
-    }
-
-    // ── 4. Connect with service role to write data ────────────────────────
-    const supabase = createClient(supabaseUrl, supabaseServiceKey)
-
-    // ── 5. Read current user data ─────────────────────────────────────────
-    const { data: userData, error: readError } = await supabase
-      .from('user_data')
-      .select('finances_data')
-      .eq('id', user.id)
-      .single()
-
-    if (readError && readError.code !== 'PGRST116') {
-      return new Response(
-        JSON.stringify({ error: 'Database read error', details: readError.message }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // ── 6. Merge new expense into existing finances_data ──────────────────
-    const existingFinances = userData?.finances_data ?? {}
-    const updatedFinances = {
-      ...existingFinances,
-      realExpenses: [
-        ...(existingFinances.realExpenses ?? []),
-        newExpense,
-      ],
-    }
-
-    // ── 7. Upsert back to Supabase ────────────────────────────────────────
-    const { error: writeError } = await supabase
-      .from('user_data')
-      .upsert({
-        id: user.id,
-        finances_data: updatedFinances,
-        updated_at: new Date().toISOString(),
+    if (!ok && authHeader.startsWith('Bearer ')) {
+      const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+        global: { headers: { Authorization: authHeader } },
       })
+      const { data: { user }, error } = await caller.auth.getUser()
+      if (!error && user) { userId = user.id; ok = true }
+    }
+    if (!ok) return json(401, { error: 'Unauthorized' })
 
-    if (writeError) {
-      return new Response(
-        JSON.stringify({ error: 'Database write error', details: writeError.message }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    // ── Lo que mandó ────────────────────────────────────────────────────────
+    const amount = parseAmount(body.amount)
+    const date = parseDate(body.date, typeof body.tz === 'string' ? body.tz : 'Europe/Madrid')
+    const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : '📦 Otros'
+    const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined
+
+    const errors: string[] = []
+    if (isNaN(amount) || amount <= 0 || amount > 1_000_000) errors.push('amount must be a positive number')
+    if (!date) errors.push('date must be YYYY-MM-DD')
+    if (errors.length) return json(400, { error: 'Validation failed', details: errors })
+    // Para probar el atajo sin anotar nada.
+    if (body.dryRun === true) return json(200, { success: true, dryRun: true, amount, date, category })
+
+    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const { data: row, error: readError } = await supabase
+      .from('user_data').select('finances_data').eq('id', userId).single()
+    if (readError && readError.code !== 'PGRST116') return json(500, { error: 'Database error', details: readError.message })
+
+    const finances = row?.finances_data ?? {}
+    const account = matchAccount(finances.config?.accounts, body.account ?? body.card ?? body.bank)
+
+    const expense = {
+      id: crypto.randomUUID(),
+      date,
+      amount: Math.round(amount * 100) / 100,
+      category,
+      ...(note ? { note } : {}),
+      ...(account ? { account } : {}),
     }
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        expense: {
-          id: newExpense.id,
-          date: newExpense.date,
-          amount: newExpense.amount,
-          category: newExpense.category,
-          ...(newExpense.note ? { note: newExpense.note } : {}),
-        },
-        message: `Expense of ${newExpense.amount} registered in ${newExpense.category}`,
-      }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    const { error: writeError } = await supabase.from('user_data').upsert({
+      id: userId,
+      finances_data: { ...finances, realExpenses: [...(finances.realExpenses ?? []), expense] },
+      updated_at: new Date().toISOString(),
+    })
+    if (writeError) return json(500, { error: 'Database error', details: writeError.message })
 
+    const bank = account ? finances.config.accounts.find((a: any) => a.id === account)?.name : undefined
+    return json(200, {
+      success: true,
+      expense,
+      message: `${expense.amount} guardado en ${category}${bank ? ` · ${bank}` : ''}`,
+    })
   } catch (err) {
-    return new Response(
-      JSON.stringify({ error: 'Internal server error', details: String(err) }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    return json(500, { error: 'Internal error', details: String(err) })
   }
 })

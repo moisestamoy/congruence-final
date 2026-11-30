@@ -11,13 +11,16 @@ struct NotePage: View {
     /// Sube cuando piden escribir (⌘N, el + del teléfono): el cursor va a la
     /// línea nueva.
     var writeToken = 0
+    /// Sólo las prioridades de la semana o del mes; lo que escribas aquí
+    /// nace con esa marca.
+    var focus: TaskFocus? = nil
     var onEdit: (TodoTask) -> Void = { _ in }
 
     @Environment(TaskStore.self) private var store
     @Environment(\.isCompact) private var isCompact
 
     /// Qué línea tiene el cursor: el id de una tarea, o una línea nueva.
-    @FocusState private var focus: String?
+    @FocusState private var cursor: String?
     /// Enter en medio de la lista abre una línea nueva justo debajo.
     @State private var gap: Gap?
     @State private var pasted: PastedNote?
@@ -78,14 +81,14 @@ struct NotePage: View {
 
     @ViewBuilder
     private func row(_ task: TodoTask, in visible: [TodoTask], underTitle: Bool) -> some View {
-        NoteLine(task: task, quietGroup: underTitle, focus: $focus,
+        NoteLine(task: task, quietGroup: underTitle, showsFocus: focus == nil, focus: $cursor,
                  onReturn: { openGap(after: task) },
                  onDeleteEmpty: { remove(task, in: visible) },
                  onMove: { move(from: task.id, by: $0, in: visible) },
                  onPaste: { paste($0, groupId: task.groupId) },
                  onEdit: { onEdit(task) })
         if let g = gap, g.after == task.id {
-            NewNoteLine(placeholder: "", slot: Slot.gap(g), focus: $focus,
+            NewNoteLine(placeholder: "", slot: Slot.gap(g), focus: $cursor,
                         onCommit: { add($0, groupId: g.groupId, after: g.after, keepWriting: true) },
                         onPaste: { paste($0, groupId: g.groupId) })
                 .transition(.opacity)
@@ -93,7 +96,7 @@ struct NotePage: View {
     }
 
     var body: some View {
-        let lines = store.noteLines()
+        let lines = store.noteLines().filter { focus == nil || $0.focus == focus }
         let plan = layout(lines)
         let cerrados = collapsedIds
         // El orden en que se ven: por ahí caminan las flechas.
@@ -117,8 +120,8 @@ struct NotePage: View {
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                NewNoteLine(placeholder: lines.isEmpty ? "Escribe una tarea y pulsa Enter" : "Otra tarea…",
-                            slot: Slot.end, focus: $focus,
+                NewNoteLine(placeholder: lines.isEmpty ? (focus == nil ? "Escribe una tarea y pulsa Enter" : "Escribe una prioridad y pulsa Enter") : (focus == nil ? "Otra tarea…" : "Otra prioridad…"),
+                            slot: Slot.end, focus: $cursor,
                             onCommit: { add($0, groupId: nextGroupId, after: nil, keepWriting: false) },
                             onPaste: { paste($0, groupId: nextGroupId) })
                 GroupChoice(groupId: nextGroupId, emptyLabel: "Grupo") { nextGroup = $0 ?? "" }
@@ -130,15 +133,15 @@ struct NotePage: View {
             Color.clear
                 .frame(maxWidth: .infinity, minHeight: 460)
                 .contentShape(Rectangle())
-                .onTapGesture { focus = Slot.end }
+                .onTapGesture { cursor = Slot.end }
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(item: $pasted) { nota in
             PastedNoteSheet(note: nota)
         }
-        .onChange(of: writeToken) { focus = Slot.end }
-        .onChange(of: focus) { _, nuevo in
+        .onChange(of: writeToken) { cursor = Slot.end }
+        .onChange(of: cursor) { _, nuevo in
             // El hueco se cierra solo cuando el cursor se va a otra parte.
             if let g = gap, nuevo != Slot.gap(g) {
                 withAnimation(.smooth(duration: 0.18)) { gap = nil }
@@ -154,21 +157,24 @@ struct NotePage: View {
         let g = Gap(groupId: task.groupId, after: task.id)
         withAnimation(.smooth(duration: 0.18)) { gap = g }
         // El campo todavía no existe en este paso: el foco va en el siguiente.
-        DispatchQueue.main.async { focus = Slot.gap(g) }
+        DispatchQueue.main.async { cursor = Slot.gap(g) }
     }
 
     private func add(_ raw: String, groupId: String?, after: String?, keepWriting: Bool) {
         // "#grupo" pone la línea en ese grupo, igual que en el resto de la app.
-        let (text, tagged) = store.resolveHashtags(raw)
-        guard let id = store.insertNoteLine(text, groupId: tagged ?? groupId, after: after) else {
+        // "!s" y "!m" la vuelven prioridad de la semana o del mes.
+        let (sinMarca, marcada) = TaskFocus.strip(raw)
+        let (text, tagged) = store.resolveHashtags(sinMarca)
+        guard let id = store.insertNoteLine(text, groupId: tagged ?? groupId, after: after,
+                                            focus: marcada ?? focus) else {
             // Enter en una línea vacía del medio la cierra, como en una nota.
-            if keepWriting { gap = nil; focus = after }
+            if keepWriting { gap = nil; cursor = after }
             return
         }
         if keepWriting {
             let g = Gap(groupId: tagged ?? groupId, after: id)
             gap = g
-            DispatchQueue.main.async { focus = Slot.gap(g) }
+            DispatchQueue.main.async { cursor = Slot.gap(g) }
         }
     }
 
@@ -176,14 +182,14 @@ struct NotePage: View {
         let i = lines.firstIndex { $0.id == task.id } ?? 0
         let destino = i > 0 ? lines[i - 1].id : Slot.end
         store.removeTask(task.id)
-        focus = destino
+        cursor = destino
     }
 
     /// Flecha arriba y abajo recorren la lista; la última baja a la línea nueva.
     private func move(from id: String, by step: Int, in lines: [TodoTask]) {
         let orden = lines.map(\.id) + [Slot.end]
         guard let i = orden.firstIndex(of: id), orden.indices.contains(i + step) else { return }
-        focus = orden[i + step]
+        cursor = orden[i + step]
     }
 
     private func paste(_ text: String, groupId: String?) {
@@ -295,6 +301,8 @@ private struct NoteLine: View {
     /// Bajo el título de su grupo la etiqueta sobra: sólo sale al pasar el
     /// ratón, para poder cambiarla.
     var quietGroup = false
+    /// En las pestañas Semana y Mes la marca sobra: todas la tienen.
+    var showsFocus = true
     var focus: FocusState<String?>.Binding
     let onReturn: () -> Void
     let onDeleteEmpty: () -> Void
@@ -365,6 +373,15 @@ private struct NoteLine: View {
                 }
                 Button("Sin grupo") { store.setGroup(nil, for: [task.id]) }
             }
+            Menu("Prioridad") {
+                ForEach(TaskFocus.allCases, id: \.self) { f in
+                    Button(f.menuLabel) { store.modify(task.id) { $0.focus = f } }
+                }
+                if task.focus != nil {
+                    Divider()
+                    Button("Quitar prioridad") { store.modify(task.id) { $0.focus = nil } }
+                }
+            }
             Divider()
             Button("Borrar", role: .destructive) { store.removeTask(task.id) }
         }
@@ -374,6 +391,17 @@ private struct NoteLine: View {
     /// el acceso al detalle.
     @ViewBuilder
     private var trailing: some View {
+        if let f = task.focus, showsFocus {
+            Text(f.label)
+                .font(.system(size: 9, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(Palette.accent)
+                .padding(.horizontal, 6)
+                .frame(height: 16)
+                .background(Capsule().fill(Palette.accent.opacity(0.12)))
+                .fixedSize()
+                .help("Prioridad de \(f.menuLabel.lowercased())")
+        }
         if let deadline = task.deadline {
             let vencida = deadline < FinDate.todayKey()
             Text(DateFormatter.es("d MMM").string(from: FinDate.date(deadline)))
@@ -415,12 +443,14 @@ private struct NoteLine: View {
     }
 
     private func commit() {
-        let (text, tagged) = store.resolveHashtags(draft)
+        let (sinMarca, marcada) = TaskFocus.strip(draft)
+        let (text, tagged) = store.resolveHashtags(sinMarca)
         guard !text.isEmpty else { return }
-        guard text != task.text || tagged != nil else { return }
+        guard text != task.text || tagged != nil || marcada != nil else { return }
         store.modify(task.id) {
             $0.text = text
             if let tagged { $0.groupId = tagged }
+            if let marcada { $0.focus = marcada }
         }
         draft = text
     }

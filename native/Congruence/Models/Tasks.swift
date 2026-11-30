@@ -71,6 +71,38 @@ enum TaskTier: String, CaseIterable, Hashable {
     }
 }
 
+/// Una prioridad de la semana o del mes: lo poco que mueve casi todo. No es
+/// otra lista, es una marca sobre la tarea; se queda hasta que la terminas o
+/// se la quitas.
+enum TaskFocus: String, CaseIterable, Hashable {
+    case week, month
+
+    var label: String { self == .week ? "Semana" : "Mes" }
+    var menuLabel: String { self == .week ? "Esta semana" : "Este mes" }
+    /// Lo que se escribe al final de una línea para marcarla.
+    var mark: String { self == .week ? "!s" : "!m" }
+
+    /// "Llamar a Tom !s" → ("Llamar a Tom", .week).
+    static func strip(_ text: String) -> (text: String, focus: TaskFocus?) {
+        var elegido: TaskFocus?
+        let palabras = text.split(separator: " ", omittingEmptySubsequences: false).filter { palabra in
+            guard let f = allCases.first(where: { $0.mark == palabra.lowercased() }) else { return true }
+            if elegido == nil { elegido = f }
+            return false
+        }
+        guard elegido != nil else { return (text, nil) }
+        return (palabras.joined(separator: " ").trimmingCharacters(in: .whitespaces), elegido)
+    }
+
+    /// Cuándo empezó el período que corre: el lunes, o el día 1.
+    func periodStart(_ now: Date = Date()) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.firstWeekday = 2
+        let parts: Set<Calendar.Component> = self == .week ? [.yearForWeekOfYear, .weekOfYear] : [.year, .month]
+        return cal.date(from: cal.dateComponents(parts, from: now)) ?? now
+    }
+}
+
 /// Las dos formas de ver las tareas.
 enum TaskLayout: String, CaseIterable, Hashable {
     /// Como una nota: un título por grupo y una línea por tarea.
@@ -224,6 +256,13 @@ struct TodoTask: JSONRecord, Identifiable {
         guard tier == .key, !completed, createdAt > 0 else { return nil }
         let dias = Int((now.timeIntervalSince1970 * 1000 - createdAt) / 86_400_000)
         return dias > 3 ? dias : nil
+    }
+
+    /// Prioridad de la semana o del mes. Campo propio de la app nativa; la
+    /// web no lo conoce pero lo conserva.
+    var focus: TaskFocus? {
+        get { string("focus").flatMap(TaskFocus.init) }
+        set { set("focus", newValue.map { .string($0.rawValue) } ?? .null) }
     }
 
     /// Para ordenar: lo sin clasificar va después de todo.

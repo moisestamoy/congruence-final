@@ -4,12 +4,23 @@ import SwiftUI
 /// (`DiaryView`): escribir lo que pasó no es una tarea.
 struct TasksView: View {
     enum Tab: String, CaseIterable {
-        case tareas, hoy
+        case tareas, hoy, semana, mes
 
         var label: String {
             switch self {
             case .tareas: return "Tareas"
             case .hoy:    return "Hoy"
+            case .semana: return "Semana"
+            case .mes:    return "Mes"
+            }
+        }
+
+        /// La prioridad que muestra la pestaña, si es una de esas dos.
+        var focus: TaskFocus? {
+            switch self {
+            case .semana: return .week
+            case .mes:    return .month
+            default:      return nil
             }
         }
     }
@@ -76,6 +87,21 @@ struct TasksView: View {
                                 onEdit: { editing = $0 },
                                 onCompose: { compose($0) })
                 }
+            } else if let foco = tab.focus {
+                // Las prioridades de la semana o del mes: la misma página de
+                // escribir, sólo con lo marcado.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        focusHeader(foco)
+                        NotePage(writeToken: noteWriteToken, focus: foco, onEdit: { editing = $0 })
+                            .id(foco)
+                    }
+                    .padding(.vertical, 28)
+                    .frame(maxWidth: 672, alignment: .leading)
+                    .padding(.horizontal, sideMargin)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.interactively)
             } else if tab == .tareas && layout == .note {
                 // Una página para escribir: sin filtros ni compositor.
                 ScrollView {
@@ -98,6 +124,7 @@ struct TasksView: View {
                         switch tab {
                         case .tareas: tareasView
                         case .hoy:    hoyView
+                        case .semana, .mes: EmptyView()
                         }
                     }
                     .padding(.vertical, 28)
@@ -126,6 +153,7 @@ struct TasksView: View {
         // El + de la barra del teléfono: escribir una tarea, o dictarla si
         // se mantuvo pulsado.
         .onChange(of: phonePlus.tick) {
+            if tab.focus != nil && !phonePlus.dictate { noteWriteToken += 1; return }
             tab = .tareas
             if layout == .note && !phonePlus.dictate {
                 noteWriteToken += 1
@@ -184,6 +212,8 @@ struct TasksView: View {
         #endif
         .background {
             Button("") {
+                // En Semana y Mes, ⌘N escribe ahí mismo.
+                if tab.focus != nil { noteWriteToken += 1; return }
                 tab = .tareas
                 if layout == .note { noteWriteToken += 1 } else { compose(.pending) }
             }
@@ -259,6 +289,8 @@ struct TasksView: View {
                 .flatMap(\.tasks).map(\.id)
         case .hoy:
             return store.dueToday().map(\.id)
+        case .semana, .mes:
+            return []
         }
     }
 
@@ -603,6 +635,50 @@ struct TasksView: View {
 
     private func openSearch() {
         if searchOpen { searching = true } else { searchOpen = true }
+    }
+
+    // MARK: - Semana y mes
+
+    /// Cuánto va del período: lo hecho desde el lunes (o el día 1) sobre el
+    /// total. Sin número de meta: la lista es la meta.
+    private func focusHeader(_ foco: TaskFocus) -> some View {
+        let cuenta = store.focusCount(foco)
+        let desde = foco.periodStart()
+        let titulo = foco == .week
+            ? "Semana del \(DateFormatter.es("d 'de' MMMM").string(from: desde))"
+            : DateFormatter.es("LLLL").string(from: desde).sentenceCased
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(titulo)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Palette.text)
+                Spacer()
+                if cuenta.total > 0 {
+                    Text("\(cuenta.done) de \(cuenta.total)")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Palette.textMuted)
+                        .contentTransition(.numericText(value: Double(cuenta.done)))
+                }
+            }
+            if cuenta.total > 0 {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Palette.fill(0.06))
+                        Capsule().fill(Palette.accent)
+                            .frame(width: geo.size.width * CGFloat(cuenta.done) / CGFloat(cuenta.total))
+                    }
+                }
+                .frame(height: 3)
+                .animation(.smooth(duration: 0.35), value: cuenta.done)
+            } else {
+                Text(foco == .week
+                     ? "Lo poco que, hecho esta semana, mueve casi todo. Escríbelo aquí, o marca una tarea con !s."
+                     : "Lo que tiene que quedar hecho este mes. Escríbelo aquí, o marca una tarea con !m.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     // MARK: - Hoy

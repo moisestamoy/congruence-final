@@ -164,3 +164,16 @@ Supabase DB (user_data)
       ▼
 Congruence Frontend (useFinanceStore)
 ```
+
+---
+
+## Versión actual (noviembre 2026)
+
+- **Clave**: se manda en el cuerpo (`"token"`) o en la cabecera `x-shortcut-key`. Vive en el secreto
+  `SHORTCUT_KEY` de Supabase; la sección de `WEBHOOK_SECRET` de arriba es de la versión anterior.
+- **Banco**: manda `"account"` (o `"card"`) con el nombre de la tarjeta o del banco. Si coincide con uno
+  de tus bancos de Finanzas, el gasto sale de ese banco.
+- **Monto**: acepta `12.5`, `"12,50"` y `"€12,50"`.
+- **Fecha**: `YYYY-MM-DD`, `30/11/2026`, o nada (hoy).
+- **Categoría**: opcional; sin ella va a `📦 Otros`.
+- **Probar sin anotar**: agrega `"dryRun": true` y responde lo que entendió, sin guardar nada.

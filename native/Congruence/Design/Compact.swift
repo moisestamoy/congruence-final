@@ -64,7 +64,7 @@ extension EnvironmentValues {
 
 extension AppSection {
     /// Si en esta sección hay algo que crear con el +.
-    var hasPlus: Bool { self != .stats }
+    var hasPlus: Bool { self != .stats && self != .settings }
 }
 
 /// La barra de abajo del iPhone, a la manera de Bevel: una cápsula de vidrio
@@ -121,11 +121,11 @@ struct PhoneTabBar: View {
     /// de pantalla en cada sección que cruza el dedo sería pesado y confuso.
     @State private var hovered: AppSection?
 
-    private var tabWidth: CGFloat { tabsWidth / CGFloat(AppSection.allCases.count) }
+    private var tabWidth: CGFloat { tabsWidth / CGFloat(AppSection.main.count) }
 
     /// La sección que queda debajo de un punto de la barra.
     private func section(at x: CGFloat) -> AppSection {
-        let all = AppSection.allCases
+        let all = AppSection.main
         guard tabWidth > 0 else { return selection }
         let i = Int((x / tabWidth).rounded(.down))
         return all[min(max(i, 0), all.count - 1)]
@@ -136,7 +136,7 @@ struct PhoneTabBar: View {
     /// barra, y al soltar te deja en la sección que tenía debajo.
     private var tabs: some View {
         HStack(spacing: 0) {
-            ForEach(AppSection.allCases) { section in
+            ForEach(AppSection.main) { section in
                 tab(section)
             }
         }
@@ -252,7 +252,7 @@ struct PhoneTabBar: View {
         case .finances: return "Nuevo movimiento"
         case .tasks:    return "Nueva tarea"
         case .diary:    return "Escribir en el diario"
-        case .stats:    return ""
+        case .stats, .settings: return ""
         }
     }
 

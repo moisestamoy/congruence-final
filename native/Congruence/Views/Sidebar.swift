@@ -1,7 +1,11 @@
 import SwiftUI
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case habits, finances, tasks, diary, stats
+    case habits, finances, tasks, diary, stats, settings
+
+    /// Las secciones de trabajo, en el orden de la barra. Configuración va
+    /// aparte, abajo.
+    static let main: [AppSection] = [.habits, .finances, .tasks, .diary, .stats]
 
     var id: String { rawValue }
 
@@ -12,6 +16,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .tasks:    return "checkmark.square"
         case .diary:    return "book.closed"
         case .stats:    return "chart.pie"
+        case .settings: return "gearshape"
         }
     }
 
@@ -22,6 +27,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .tasks:    return "Tareas"
         case .diary:    return "Diario"
         case .stats:    return "Estadísticas"
+        case .settings: return "Configuración"
         }
     }
 }
@@ -52,18 +58,9 @@ struct Sidebar: View {
     @Binding var selection: AppSection
     var onLogin: () -> Void = {}
 
-    @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
-    @Environment(\.colorScheme) private var scheme
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
-    @AppStorage("translucency") private var translucencyRaw = Translucency.medium.rawValue
     @Namespace private var nav
-    @State private var startingOver = false
-    @Environment(FinanceStore.self) private var finances
-
-    private var translucency: Translucency {
-        Translucency(rawValue: translucencyRaw) ?? .medium
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,35 +69,18 @@ struct Sidebar: View {
                 .padding(.bottom, 26)
 
             VStack(spacing: 6) {
-                ForEach(AppSection.allCases) { section in
+                ForEach(AppSection.main) { section in
                     navButton(section)
                 }
             }
 
             Spacer()
 
-            appearanceButton
-                .padding(.bottom, 6)
-
-            #if os(macOS)
-            translucencyButton
-                .padding(.bottom, 10)
-            #endif
-
-            accountButton
+            settingsButton
                 .padding(.bottom, 18)
         }
         .frame(width: 72)
         .frame(maxHeight: .infinity)
-        .sheet(isPresented: $startingOver) {
-            FreshStartSheet(budget: finances.document.config.monthlyFixedBudget)
-        }
-        #if DEBUG
-        // open Congruence.app --args -debugStartOver YES
-        .onAppear {
-            if UserDefaults.standard.bool(forKey: "debugStartOver") { startingOver = true }
-        }
-        #endif
         .background(Palette.sidebar)
         .overlay(alignment: .trailing) {
             Rectangle()
@@ -109,93 +89,38 @@ struct Sidebar: View {
         }
     }
 
-    // MARK: - Apariencia
+    // MARK: - Configuración
 
-    private var appearance: Appearance { Appearance(rawValue: appearanceRaw) ?? .system }
-
-    #if os(macOS)
-    private var translucencyButton: some View {
-        Button {
-            withAnimation(.smooth(duration: 0.3)) { translucencyRaw = translucency.next.rawValue }
+    /// Apariencia, fondo y cuenta viven en Configuración: aquí queda una sola
+    /// entrada, con el punto que dice cómo va la sincronización.
+    private var settingsButton: some View {
+        let isActive = selection == .settings
+        return Button {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { selection = .settings }
         } label: {
-            Image(systemName: translucency.symbol)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.textMuted)
-                .frame(width: 30, height: 30)
-                .background(Palette.fill(0.04), in: RoundedRectangle(cornerRadius: Radius.control))
-                .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Palette.hairlineFaint, lineWidth: 1))
-                .contentTransition(.symbolEffect(.replace))
-                .contentShape(Rectangle())
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isActive ? Palette.accent : Palette.textFaint)
+                    .frame(width: 34, height: 32)
+                    .background {
+                        if isActive {
+                            RoundedRectangle(cornerRadius: Radius.control)
+                                .fill(Palette.accent.opacity(0.10))
+                                .matchedGeometryEffect(id: "sección", in: nav)
+                        }
+                    }
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 7, height: 7)
+                    .overlay(Circle().stroke(Palette.surface, lineWidth: 1.5))
+                    .offset(x: -3, y: -3)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .help("Fondo: \(translucency.label) · clic para cambiar")
-    }
-    #endif
-
-    private var appearanceButton: some View {
-        Button {
-            // Un clic, un cambio que se ve: claro u oscuro. Pasar por
-            // "Sistema" hacía que un clic de cada tres no cambiara nada.
-            let nuevo: Appearance = scheme == .dark ? .light : .dark
-            withAnimation(.smooth(duration: 0.25)) { appearanceRaw = nuevo.rawValue }
-        } label: {
-            Image(systemName: scheme == .dark ? "moon.fill" : "sun.max.fill")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Palette.textMuted)
-                .frame(width: 30, height: 30)
-                .background(Palette.fill(0.04), in: RoundedRectangle(cornerRadius: Radius.control))
-                .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Palette.hairlineFaint, lineWidth: 1))
-                .contentTransition(.symbolEffect(.replace))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-        .help(scheme == .dark ? "Pasar a modo claro" : "Pasar a modo oscuro")
-        .accessibilityLabel(scheme == .dark ? "Modo oscuro. Pasar a claro" : "Modo claro. Pasar a oscuro")
-    }
-
-    // MARK: - Cuenta y estado de sincronización
-
-    @ViewBuilder
-    private var accountButton: some View {
-        if let session = auth.session {
-            Menu {
-                Text(session.email)
-                Text(statusText)
-                Divider()
-                Button("Sincronizar ahora") { Task { await sync.refresh() } }
-                Button("Empezar de cero…") { startingOver = true }
-                Divider()
-                Button("Cerrar sesión", role: .destructive) { sync.signOut() }
-            } label: {
-                ZStack(alignment: .bottomTrailing) {
-                    Text(String(session.email.prefix(1)).uppercased())
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Palette.accent)
-                        .frame(width: 30, height: 30)
-                        .background(Palette.accent.opacity(0.10), in: Circle())
-                        .overlay(Circle().stroke(Palette.accent.opacity(0.25), lineWidth: 1))
-                    Circle()
-                        .fill(statusColor)
-                        .frame(width: 8, height: 8)
-                        .overlay(Circle().stroke(Palette.surface, lineWidth: 2))
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(statusText)
-        } else {
-            Button(action: onLogin) {
-                Image(systemName: "arrow.right.square")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Palette.positive)
-                    .frame(width: 30, height: 30)
-                    .background(Palette.positive.opacity(0.08), in: RoundedRectangle(cornerRadius: Radius.control))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .help("Entrar con tu cuenta")
-        }
+        .help("Configuración · \(statusText)")
+        .accessibilityLabel("Configuración")
     }
 
     private var statusColor: Color {

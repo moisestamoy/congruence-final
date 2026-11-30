@@ -94,6 +94,7 @@ struct RootView: View {
             case .tasks:    TasksView()
             case .diary:    DiaryView()
             case .stats:    StatsView()
+            case .settings: SettingsView(onLogin: { isLoggingIn = true })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

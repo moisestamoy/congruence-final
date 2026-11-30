@@ -206,13 +206,24 @@ final class TaskStore {
             .map(\.element)
     }
 
+    /// Cuántas prioridades del período: las que faltan y las ya hechas desde
+    /// que empezó (el lunes, o el día 1).
+    func focusCount(_ focus: TaskFocus, now: Date = Date()) -> (done: Int, total: Int) {
+        let desde = focus.periodStart(now).timeIntervalSince1970 * 1000
+        let suyas = document.tasks.filter { $0.focus == focus }
+        let pendientes = suyas.filter { !$0.completed }.count
+        let hechas = suyas.filter { $0.completed && ($0.completedAt ?? 0) >= desde }.count
+        return (hechas, pendientes + hechas)
+    }
+
     /// Escribe una línea nueva justo debajo de `after` (o al final) y devuelve
     /// su id. La página queda numerada en el orden en que se veía.
     @discardableResult
-    func insertNoteLine(_ text: String, groupId: String?, after: String?) -> String? {
+    func insertNoteLine(_ text: String, groupId: String?, after: String?, focus: TaskFocus? = nil) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        let task = TodoTask(text: text, priority: .normal, deadline: nil, groupId: groupId)
+        var task = TodoTask(text: text, priority: .normal, deadline: nil, groupId: groupId)
+        if let focus { task.focus = focus }
         var orden = noteLines().map(\.id)
         if let after, let i = orden.firstIndex(of: after) { orden.insert(task.id, at: i + 1) }
         else { orden.append(task.id) }
