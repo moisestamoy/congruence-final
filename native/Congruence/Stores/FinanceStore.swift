@@ -243,6 +243,13 @@ final class FinanceStore {
         commit()
     }
 
+    /// Quita el ajuste de un día: vuelve a su diario normal.
+    func clearDailyBudget(on dateStr: String) {
+        guard document.overrides.contains(where: { $0.date == dateStr }) else { return }
+        document.overrides = document.overrides.filter { $0.date != dateStr }
+        commit()
+    }
+
     /// Un fijo del mes, pagado o no.
     func togglePaid(_ eventId: String, yearMonth: String) {
         let clave = "\(eventId)|\(yearMonth)"

@@ -50,7 +50,10 @@ struct FinancesView: View {
                     ForEach(months) { month in
                         MonthTable(month: month, doc: doc,
                                    onOpenDay: { dayDetails = $0 },
-                                   onSetDaily: { store.setDailyBudget($1, on: $0) })
+                                   onSetDaily: { dia, valor in
+                                       if let valor { store.setDailyBudget(valor, on: dia) }
+                                       else { store.clearDailyBudget(on: dia) }
+                                   })
                     }
                 }
 

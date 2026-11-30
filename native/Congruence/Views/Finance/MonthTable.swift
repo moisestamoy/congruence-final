@@ -6,7 +6,8 @@ struct MonthTable: View {
     let month: MonthProjection
     let doc: FinancesDocument
     let onOpenDay: (String) -> Void
-    let onSetDaily: (String, Double) -> Void
+    /// `nil` quita el ajuste del día y vuelve el diario normal.
+    let onSetDaily: (String, Double?) -> Void
 
     @Environment(\.isCompact) private var isCompact
 
@@ -188,84 +189,56 @@ struct MonthTable: View {
 
 /// El presupuesto diario, editable en la misma celda.
 ///
-/// Es un botón hasta que haces clic: si fuera un campo de texto siempre, macOS
-/// le daría el foco al primero de la ventana al abrir Finanzas y cualquier
-/// tecla sin querer te cambiaría el presupuesto de ese día.
+/// El diario de un día: lo que la app aparta para gastos variables. No se
+/// edita a mano —lo que de verdad gastaste se anota en Salidas—; lo único
+/// que se le puede decir es "ese día no gasté", con el botón de al lado.
 private struct DailyBudgetCell: View {
     let value: Double
+    /// Sin gasto anotado ese día. Con uno, el diario ya no cuenta.
     var canZero = false
-    let onCommit: (Double) -> Void
+    /// `0` deja el día en cero; `nil` le devuelve su diario normal.
+    let onCommit: (Double?) -> Void
 
     @State private var hovering = false
-    @State private var isEditing = false
-    @State private var draft = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
-        Group {
-            if isEditing {
-                TextField("", text: $draft)
-                    .textFieldStyle(.plain)
-                    .multilineTextAlignment(.trailing)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Palette.text)
-                    .focused($focused)
-                    .onAppear { focused = true }
-                    .onSubmit(commit)
-                    .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-                    .onEscape { isEditing = false }
-            } else {
-                Button {
-                    draft = MonthTable.plain(value)
-                    isEditing = true
-                } label: {
-                    Text(MonthTable.plain(value))
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Palette.text.opacity(0.5))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .contextMenu {
-                    Button("Poner diario en 0") { onCommit(0) }
-                }
-                .help("Presupuesto para gastos variables de este día · clic para editar")
-            }
-        }
-        .frame(width: 50, height: 22)
-        .padding(.horizontal, 4)
-        .background(RoundedRectangle(cornerRadius: 4)
-            .fill(isEditing ? FinPalette.daily.opacity(0.10) : .clear))
-        // "No gasté": un clic y el día queda en 0, sin abrir el campo.
-        .overlay(alignment: .leading) {
-            if canZero && value > 0 && hovering && !isEditing {
-                Button { onCommit(0) } label: {
-                    Text("0")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(FinPalette.daily)
-                        .frame(width: 18, height: 18)
-                        .background(Circle().fill(FinPalette.daily.opacity(0.14)))
-                        .overlay(Circle().stroke(FinPalette.daily.opacity(0.35), lineWidth: 1))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.pressable)
-                .help("No gasté ese día: poner en 0")
-                .accessibilityLabel("Poner el día en 0")
-                // Dentro de la celda, a la izquierda del número: si saliera
-                // de ella, al ir a buscarlo con el ratón desaparecería.
-                .offset(x: -2)
-                .transition(.opacity.combined(with: .scale(scale: 0.8)))
-            }
-        }
-        .onHover { dentro in withAnimation(.smooth(duration: 0.12)) { hovering = dentro } }
-    }
+        HStack(spacing: 4) {
+            Text(MonthTable.plain(value))
+                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.text.opacity(0.5))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .contentTransition(.numericText(value: value))
 
-    private func commit() {
-        guard isEditing else { return }
-        isEditing = false
-        let normalized = draft.replacingOccurrences(of: ",", with: ".")
-        guard let v = Double(normalized), v != value else { return }
-        onCommit(max(0, v))
+            if canZero {
+                let enCero = value == 0
+                Button { onCommit(enCero ? nil : 0) } label: {
+                    Group {
+                        if enCero {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 8, weight: .bold))
+                        } else {
+                            Text("0").font(.system(size: 10, weight: .bold, design: .monospaced))
+                        }
+                    }
+                    .foregroundStyle(FinPalette.daily)
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(FinPalette.daily.opacity(hovering ? 0.18 : 0.08)))
+                    .overlay(Circle().stroke(FinPalette.daily.opacity(hovering ? 0.45 : 0.18), lineWidth: 1))
+                    .opacity(hovering ? 1 : 0.55)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .help(enCero ? "Volver al diario normal" : "No gasté ese día: poner en 0")
+                .accessibilityLabel(enCero ? "Volver al diario normal" : "Poner el día en 0")
+            } else {
+                Color.clear.frame(width: 18, height: 18)
+            }
+        }
+        .frame(width: 58, height: 22)
+        .onHover { dentro in withAnimation(.smooth(duration: 0.12)) { hovering = dentro } }
+        .animation(.smooth(duration: 0.2), value: value)
     }
 }
 
