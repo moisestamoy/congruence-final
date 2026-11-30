@@ -19,7 +19,27 @@ final class SoundEffects {
     private var buffers: [Effect: AVAudioPCMBuffer] = [:]
     private var started = false
 
-    private init() {}
+    private init() {
+        // Al cambiar la salida de audio (auriculares, otro parlante) el motor
+        // se detiene solo y los nodos quedan sin formato válido: los sonidos
+        // morían hasta reabrir la app. Se desarma, y el próximo sonido lo
+        // vuelve a armar con la salida nueva.
+        NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reset() }
+        }
+    }
+
+    private func reset() {
+        guard started else { return }
+        engine.stop()
+        players.forEach(engine.detach)
+        players.removeAll()
+        buffers.removeAll()
+        next = 0
+        started = false
+    }
 
     /// Suena `effect`, salvo que el sonido esté apagado. El motor arranca en
     /// el primer sonido: así una app que abrís y no tocás no toma el audio.

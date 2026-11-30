@@ -685,7 +685,7 @@ struct CategoryBreakdown: View {
                 if stats.categories.isEmpty {
                     Text("Todavía no hay gastos este mes.").font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                 } else {
-                    ForEach(Array(stats.categories.enumerated()), id: \.offset) { i, cat in
+                    ForEach(Array(stats.categories.enumerated()), id: \.element.name) { i, cat in
                         let color = Self.colors[i % Self.colors.count]
                         VStack(spacing: 6) {
                             HStack {

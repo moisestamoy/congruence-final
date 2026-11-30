@@ -628,7 +628,7 @@ struct PayablesCard: View {
 
     private var items: [Item] {
         month.days.flatMap { day in
-            FinanceEngine.events(doc.events, on: day.date)
+            FinanceEngine.events(doc: doc, on: day.date)
                 .filter { $0.type == .expense }
                 .map { Item(event: $0, date: day.date,
                             paid: doc.paidFixed.contains("\($0.id)|\(yearMonth)")) }

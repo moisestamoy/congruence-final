@@ -63,12 +63,29 @@ struct ProgressLine: View {
 }
 
 extension DateFormatter {
+    /// Uno por formato, compartido: armar un `DateFormatter` es de lo más
+    /// caro que hay y la planilla pedía dos por fila en cada redibujo. Los
+    /// que devuelve son para leer; no se les cambia nada.
     static func es(_ format: String) -> DateFormatter {
+        esLock.lock()
+        defer { esLock.unlock() }
+        if let f = esCache[format] { return f }
         let f = DateFormatter()
         f.locale = Locale(identifier: "es")
         f.dateFormat = format
+        esCache[format] = f
         return f
     }
+    private static var esCache: [String: DateFormatter] = [:]
+    private static let esLock = NSLock()
+
+    /// La hora corta en español ("14:05"), para "Sincronizado · …".
+    static let esShortTime: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es")
+        f.timeStyle = .short
+        return f
+    }()
 }
 
 extension String {

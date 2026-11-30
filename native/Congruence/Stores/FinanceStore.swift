@@ -38,17 +38,24 @@ final class FinanceStore {
     /// Cuándo se escribió este documento en el disco por última vez. Es lo que
     /// el primer login compara contra la nube para decidir quién manda.
     var lastLocalWrite: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+        writer.flush()
+        return (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
     }
 
     /// Copia el archivo tal como está a `carpeta`. Se usa antes de entrar con
     /// la cuenta: si la nube va a ganar, lo local no se pierde.
     func backupFile(to carpeta: URL) {
+        writer.flush()
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         try? FileManager.default.copyItem(
             at: fileURL, to: carpeta.appendingPathComponent(fileURL.lastPathComponent))
     }
     private let tombstonesURL: URL
+    @ObservationIgnored private lazy var writer = DiskWriter(url: fileURL)
+    @ObservationIgnored private lazy var tombstonesWriter = DiskWriter(url: tombstonesURL)
+    /// Lo último que se mandó a guardar de los borrados: sólo se reescribe
+    /// cuando cambian.
+    @ObservationIgnored private var tombstonesGuardados: Set<String>?
 
     /// El archivo local existía pero no se pudo leer. Mientras siga así las
     /// finanzas no se suben; la primera bajada con éxito las repone.
@@ -88,11 +95,12 @@ final class FinanceStore {
     // MARK: - Persistencia
 
     private func writeToDisk() {
-        if let data = try? JSONEncoder().encode(document) {
-            try? data.write(to: fileURL, options: .atomic)
-        }
-        if let data = try? JSONEncoder().encode(Array(deletedExpenseIds)) {
-            try? data.write(to: tombstonesURL, options: .atomic)
+        let copia = document
+        writer.schedule { try? JSONEncoder().encode(copia) }
+        if tombstonesGuardados != deletedExpenseIds {
+            let ids = Array(deletedExpenseIds)
+            tombstonesGuardados = deletedExpenseIds
+            tombstonesWriter.schedule { try? JSONEncoder().encode(ids) }
         }
     }
 
@@ -126,12 +134,13 @@ final class FinanceStore {
     // MARK: - Lectura
 
     func transactions(on dateStr: String) -> [DayTransaction] {
-        let events = FinanceEngine.events(document.events, on: dateStr).map {
+        let prep = FinanceEngine.prepared(document)
+        let events = prep.events(on: dateStr).map {
             DayTransaction(id: $0.id, source: .event, type: $0.type, amount: $0.amount,
                            category: $0.category, note: $0.note, isRecurring: $0.isRecurring,
                            date: $0.date, account: $0.account)
         }
-        let real = document.realExpenses.filter { $0.date == dateStr }.map {
+        let real = (prep.realListByDate[dateStr] ?? []).map {
             DayTransaction(id: $0.id, source: .realExpense, type: .expense, amount: $0.amount,
                            category: $0.category, note: $0.note, isRecurring: false, date: $0.date,
                            account: $0.account)
@@ -286,8 +295,8 @@ final class FinanceStore {
 
     /// Un día está cerrado si tiene algo anotado o un ajuste propio.
     func isDayAccounted(_ dateStr: String) -> Bool {
-        document.realExpenses.contains { $0.date == dateStr }
-            || document.overrides.contains { $0.date == dateStr }
+        let prep = FinanceEngine.prepared(document)
+        return prep.realListByDate[dateStr] != nil || prep.overrideByDate[dateStr] != nil
     }
 
     /// "Saldo actual": se recalcula el saldo inicial para que hoy dé lo que

@@ -37,10 +37,10 @@ struct MonthTable: View {
 
     private var sidePadding: CGFloat { isCompact ? 12 : 20 }
 
-    private var todayKey: String { FinDate.todayKey() }
-
     var body: some View {
-        VStack(spacing: 0) {
+        // Una vez por redibujo, no una por fila.
+        let todayKey = FinDate.todayKey()
+        return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 2).fill(FinPalette.accent)
                     .frame(width: 4, height: 20)
@@ -86,7 +86,7 @@ struct MonthTable: View {
 
             LazyVStack(spacing: 0) {
                 ForEach(month.days) { day in
-                    row(day)
+                    row(day, todayKey: todayKey)
                     Divider().overlay(Palette.fill(0.03))
                 }
             }
@@ -100,26 +100,28 @@ struct MonthTable: View {
         Text(text).microLabelStyle(color, size: 9).lineLimit(1).fixedSize()
     }
 
-    private func row(_ day: DayProjection) -> some View {
+    private func row(_ day: DayProjection, todayKey: String) -> some View {
         let isToday = day.date == todayKey
         let date = FinDate.date(day.date)
         let out = day.fixedExpense + day.realExpense
+        let numero = DateFormatter.es("dd").string(from: date)
+        let nombre = DateFormatter.es("EEE").string(from: date).uppercased()
         return LazyVGrid(columns: columns, spacing: 0) {
             if isCompact {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(DateFormatter.es("dd").string(from: date))
+                    Text(numero)
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundStyle(isToday ? FinPalette.daily : Palette.textFaint)
-                    Text(DateFormatter.es("EEE").string(from: date).uppercased())
+                    Text(nombre)
                         .font(.system(size: 7, weight: .bold))
                         .tracking(0.6)
                         .foregroundStyle(Palette.textFaint.opacity(0.8))
                 }
             } else {
-                Text(DateFormatter.es("dd").string(from: date))
+                Text(numero)
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .foregroundStyle(isToday ? FinPalette.daily : Palette.textFaint)
-                Text(DateFormatter.es("EEE").string(from: date).uppercased())
+                Text(nombre)
                     .font(.system(size: 10, weight: .bold))
                     .tracking(1)
                     .foregroundStyle(Palette.textFaint.opacity(0.8))
@@ -175,6 +177,14 @@ struct MonthTable: View {
 
     /// Montos de la planilla sin símbolo, con céntimos sólo si los hay.
     static func plain(_ n: Double) -> String {
+        let f = n.truncatingRemainder(dividingBy: 1) == 0 ? plainWhole : plainCents
+        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+
+    private static let plainWhole = plainFormatter(minFraction: 0)
+    private static let plainCents = plainFormatter(minFraction: 2)
+
+    private static func plainFormatter(minFraction: Int) -> NumberFormatter {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.locale = Locale(identifier: "de-DE")
@@ -182,8 +192,8 @@ struct MonthTable: View {
         // editado en la columna DIARIO no se lee como 1,5.
         f.usesGroupingSeparator = false
         f.maximumFractionDigits = 2
-        f.minimumFractionDigits = n.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 2
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+        f.minimumFractionDigits = minFraction
+        return f
     }
 }
 

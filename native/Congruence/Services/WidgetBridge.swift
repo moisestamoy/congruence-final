@@ -51,7 +51,13 @@ enum WidgetBridge {
         return m
     }
 
+    private static var lastPublished: WidgetSnapshot?
+
+    @MainActor
     static func publish(_ snap: WidgetSnapshot) {
+        // Lo mismo que ya se publicó: nada que escribir ni que recargar.
+        guard snap != lastPublished else { return }
+        lastPublished = snap
         WidgetShared.write(snap)
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -113,9 +119,18 @@ struct WidgetSync: View {
     var body: some View {
         let snap = WidgetBridge.snapshot(habits: habits, tasks: tasks, finances: finances)
         Color.clear
-            .onChange(of: snap, initial: true) { _, nuevo in WidgetBridge.publish(nuevo) }
+            // Se publica cuando el resumen deja de cambiar un segundo: escribir
+            // una nota no reescribe el archivo ni recarga los widgets letra
+            // por letra. Cada cambio nuevo cancela la espera anterior.
+            .task(id: snap) {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                WidgetBridge.publish(snap)
+            }
             .onChange(of: scenePhase, initial: true) { _, fase in
                 if fase == .active { WidgetBridge.drainInbox(habits: habits, tasks: tasks) }
+                // Al irse la app no se espera: lo último queda publicado.
+                else { WidgetBridge.publish(snap) }
             }
             #if os(macOS)
             // Un toque en un widget del escritorio: la app lo aplica ya.

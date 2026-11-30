@@ -131,16 +131,19 @@ struct SkyWash: View {
             let w = geo.size.width
             let h = geo.size.height
             ZStack {
-                Circle().fill(Color(hex: "#2dd4bf").opacity(0.22))
-                    .frame(width: w * 0.58).blur(radius: 120).position(x: w * 0.20, y: 40)
-                Circle().fill(Color(hex: "#f5c46b").opacity(0.22))
-                    .frame(width: w * 0.44).blur(radius: 120).position(x: w * 0.84, y: 60)
-                Circle().fill(Color(hex: "#8fb6ff").opacity(0.18))
-                    .frame(width: w * 0.50).blur(radius: 120).position(x: w * 0.52, y: h * 0.42)
-                Circle().fill(Color(hex: "#c4b5fd").opacity(0.12))
-                    .frame(width: w * 0.46).blur(radius: 130).position(x: w * 0.12, y: h * 0.98)
-                Circle().fill(Color(hex: "#2dd4bf").opacity(0.10))
-                    .frame(width: w * 0.40).blur(radius: 130).position(x: w * 0.92, y: h * 0.95)
+                // Gradientes con la misma caída que un círculo desenfocado:
+                // se ven igual y no hay que filtrar cinco capas enormes cada
+                // vez que la ventana cambia de tamaño.
+                SoftDisc(color: Color(hex: "#2dd4bf").opacity(0.22), diameter: w * 0.58, blur: 120)
+                    .position(x: w * 0.20, y: 40)
+                SoftDisc(color: Color(hex: "#f5c46b").opacity(0.22), diameter: w * 0.44, blur: 120)
+                    .position(x: w * 0.84, y: 60)
+                SoftDisc(color: Color(hex: "#8fb6ff").opacity(0.18), diameter: w * 0.50, blur: 120)
+                    .position(x: w * 0.52, y: h * 0.42)
+                SoftDisc(color: Color(hex: "#c4b5fd").opacity(0.12), diameter: w * 0.46, blur: 130)
+                    .position(x: w * 0.12, y: h * 0.98)
+                SoftDisc(color: Color(hex: "#2dd4bf").opacity(0.10), diameter: w * 0.40, blur: 130)
+                    .position(x: w * 0.92, y: h * 0.95)
             }
             .frame(width: w, height: h)
             .clipped()

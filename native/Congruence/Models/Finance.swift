@@ -190,15 +190,15 @@ struct FinancesDocument: JSONRecord {
         set { raw["config"] = newValue.json }
     }
     var events: [FinancialEvent] {
-        get { [FinancialEvent](json: raw["events"]) }
+        get { RecordCache.array(raw["events"]) }
         set { raw["events"] = newValue.json }
     }
     var overrides: [DailyOverride] {
-        get { [DailyOverride](json: raw["overrides"]) }
+        get { RecordCache.array(raw["overrides"]) }
         set { raw["overrides"] = newValue.json }
     }
     var realExpenses: [DailyRealExpense] {
-        get { [DailyRealExpense](json: raw["realExpenses"]) }
+        get { RecordCache.array(raw["realExpenses"]) }
         set { raw["realExpenses"] = newValue.json }
     }
     var savingsEntries: [SavingsEntry] {

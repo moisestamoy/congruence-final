@@ -11,6 +11,7 @@ final class PillarStore {
     @ObservationIgnored var onLocalChange: (() -> Void)?
 
     private let fileURL: URL
+    @ObservationIgnored private lazy var writer = DiskWriter(url: fileURL)
 
     /// El archivo local existía pero no se pudo leer. Mientras siga así este
     /// documento no se sube; la primera bajada con éxito lo repone.
@@ -19,10 +20,12 @@ final class PillarStore {
     func trustLocal() { isUntrusted = false }
 
     var lastLocalWrite: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+        writer.flush()
+        return (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
     }
 
     func backupFile(to carpeta: URL) {
+        writer.flush()
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         try? FileManager.default.copyItem(
             at: fileURL, to: carpeta.appendingPathComponent(fileURL.lastPathComponent))
@@ -52,8 +55,8 @@ final class PillarStore {
     }
 
     private func writeToDisk() {
-        guard let data = try? JSONEncoder().encode(document) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        let copia = document
+        writer.schedule { try? JSONEncoder().encode(copia) }
     }
 
     private func commit() {

@@ -20,7 +20,8 @@ struct StatsView: View {
     private var engine: StatsEngine {
         StatsEngine(habits: store.habits,
                     congruence: { store.congruence(on: $0) },
-                    today: HabitDay.current())
+                    today: HabitDay.current(),
+                    revision: store.revision)
     }
 
     var body: some View {

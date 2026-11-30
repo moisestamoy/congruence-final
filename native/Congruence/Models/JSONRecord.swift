@@ -59,3 +59,41 @@ extension Array where Element: JSONRecord {
 
     var json: JSONValue { .array(map(\.json)) }
 }
+
+// MARK: - Listas ya armadas
+
+/// La última lista tipada que se armó de cada clase, para no rearmarla en
+/// cada lectura. Las tareas, las notas o los gastos se leen decenas de veces
+/// por redibujo y casi siempre son las mismas.
+///
+/// Sólo acierta cuando el arreglo JSON es *el mismo* (mismo almacenamiento,
+/// no uno parecido), así que nunca devuelve algo distinto de lo que daría
+/// armarlo de nuevo.
+enum RecordCache {
+    private struct Entry {
+        let source: [JSONValue]
+        let base: UnsafeRawPointer?
+        let value: Any
+    }
+    private static var entries: [ObjectIdentifier: Entry] = [:]
+    private static let lock = NSLock()
+
+    static func array<T: JSONRecord>(_ json: JSONValue?) -> [T] {
+        guard case .array(let source)? = json, !source.isEmpty else { return [] }
+        let base = source.withUnsafeBufferPointer { UnsafeRawPointer($0.baseAddress) }
+        let key = ObjectIdentifier(T.self)
+        lock.lock()
+        if let e = entries[key], e.base == base, e.source.count == source.count,
+           let listo = e.value as? [T] {
+            lock.unlock()
+            return listo
+        }
+        lock.unlock()
+        let value = [T](json: json)
+        lock.lock()
+        // Se guarda `source`: mientras esté acá, esa dirección no se reusa.
+        entries[key] = Entry(source: source, base: base, value: value)
+        lock.unlock()
+        return value
+    }
+}

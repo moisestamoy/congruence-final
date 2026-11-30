@@ -94,10 +94,15 @@ enum TaskFocus: String, CaseIterable, Hashable {
         return (palabras.joined(separator: " ").trimmingCharacters(in: .whitespaces), elegido)
     }
 
-    /// Cuándo empezó el período que corre: el lunes, o el día 1.
-    func periodStart(_ now: Date = Date()) -> Date {
+    private static let mondayCalendar: Calendar = {
         var cal = Calendar(identifier: .gregorian)
         cal.firstWeekday = 2
+        return cal
+    }()
+
+    /// Cuándo empezó el período que corre: el lunes, o el día 1.
+    func periodStart(_ now: Date = Date()) -> Date {
+        let cal = Self.mondayCalendar
         let parts: Set<Calendar.Component> = self == .week ? [.yearForWeekOfYear, .weekOfYear] : [.year, .month]
         return cal.date(from: cal.dateComponents(parts, from: now)) ?? now
     }
@@ -441,15 +446,15 @@ struct TasksDocument: JSONRecord {
     init(raw: [String: JSONValue]) { self.raw = raw }
 
     var tasks: [TodoTask] {
-        get { [TodoTask](json: raw["tasks"]) }
+        get { RecordCache.array(raw["tasks"]) }
         set { raw["tasks"] = newValue.json }
     }
     var groups: [TaskGroup] {
-        get { [TaskGroup](json: raw["groups"]) }
+        get { RecordCache.array(raw["groups"]) }
         set { raw["groups"] = newValue.json }
     }
     var notes: [DiaryNote] {
-        get { [DiaryNote](json: raw["notes"]) }
+        get { RecordCache.array(raw["notes"]) }
         set { raw["notes"] = newValue.json }
     }
     var soundEnabled: Bool {

@@ -63,9 +63,7 @@ enum FinanceEngine {
 
     // MARK: - Un mes
 
-    static func month(year: Int, month: Int, doc: FinancesDocument,
-                      events: [FinancialEvent], overrides: [DailyOverride],
-                      realExpenses: [DailyRealExpense], startBalance: Double,
+    static func month(year: Int, month: Int, prepared: Prepared, startBalance: Double,
                       beforeStart: Bool = false) -> MonthProjection {
         let daysInMonth = daysIn(year, month)
         // Antes del inicio no se cobra presupuesto ni corren los fijos: el
@@ -79,36 +77,28 @@ enum FinanceEngine {
             return MonthProjection(year: year, month: month, days: dias, beforeStart: true)
         }
         let targetYM = String(format: "%04d-%02d", year, month)
-        let config = doc.config
 
         // El presupuesto vigente: el cambio más reciente que no sea posterior al mes.
-        var activeBudget = config.monthlyFixedBudget
-        if let change = config.budgetChanges
-            .sorted(by: { $0.key > $1.key })
-            .first(where: { $0.key <= targetYM }) {
-            activeBudget = change.value
-        }
+        let activeBudget = prepared.budget(for: targetYM)
         let dailyBase = (activeBudget / Double(daysInMonth)).rounded(.up)
 
-        var realByDate: [String: Double] = [:]
-        for e in realExpenses { realByDate[e.date, default: 0] += e.amount }
-
-        // Si hay dos ajustes para el mismo día gana el último, como en el `reduce` de la web.
-        var overrideByDate: [String: Double?] = [:]
-        for o in overrides { overrideByDate[o.date] = o.budget }
+        // Los movimientos de cada día, en el orden en que están guardados.
+        let porDia = prepared.buckets(year, month, daysInMonth: daysInMonth)
 
         var balance = startBalance
         var days: [DayProjection] = []
+        days.reserveCapacity(daysInMonth)
 
         for day in 1...daysInMonth {
             let dateStr = key(year, month, day)
-            let dayEvents = events.filter { occurs($0, on: day, yearMonth: targetYM,
-                                                   daysInMonth: daysInMonth, dateStr: dateStr) }
-            let income = dayEvents.filter { $0.type == .income }.reduce(0) { $0 + $1.amount }
-            let fixed = dayEvents.filter { $0.type == .expense }.reduce(0) { $0 + $1.amount }
+            var income = 0.0
+            var fixed = 0.0
+            for e in porDia[day] {
+                if e.type == .income { income += e.amount } else { fixed += e.amount }
+            }
 
-            let planned = (overrideByDate[dateStr] ?? nil) ?? dailyBase
-            let real = realByDate[dateStr] ?? 0
+            let planned = (prepared.overrideByDate[dateStr] ?? nil) ?? dailyBase
+            let real = prepared.realByDate[dateStr] ?? 0
             let variable = real > 0 ? real : planned
             let outgoing = fixed + variable
             balance = balance + income - outgoing
@@ -155,20 +145,20 @@ enum FinanceEngine {
     static func accountNet(doc: FinancesDocument, from: String, to: String) -> [String: Double] {
         guard from <= to, var dia = HabitDay.formatter.date(from: from),
               let fin = HabitDay.formatter.date(from: to) else { return [:] }
-        let validos = Set(doc.config.accounts.map(\.id))
-        let eventos = doc.events
+        let prep = prepared(doc)
+        let validos = Set(prep.config.accounts.map(\.id))
         var net: [String: Double] = [:]
         func sumar(_ cuenta: String?, _ monto: Double) {
             let clave = cuenta.flatMap { validos.contains($0) ? $0 : nil } ?? ""
             net[clave, default: 0] += monto
         }
-        for gasto in doc.realExpenses where gasto.date >= from && gasto.date <= to {
+        for gasto in prep.realExpenses where gasto.date >= from && gasto.date <= to {
             sumar(gasto.account, -gasto.amount)
         }
         // Tope de dos años: un rango absurdo no cuelga la pantalla.
         var pasos = 0
         while dia <= fin, pasos < 740 {
-            for e in events(eventos, on: HabitDay.key(dia)) {
+            for e in prep.events(on: HabitDay.key(dia)) {
                 sumar(e.account, e.type == .income ? e.amount : -e.amount)
             }
             dia = calendar.date(byAdding: .day, value: 1, to: dia) ?? fin.addingTimeInterval(1)
@@ -179,15 +169,23 @@ enum FinanceEngine {
 
     /// El saldo de hoy de cada banco. Vacío si no separas por bancos.
     static func accountBalances(doc: FinancesDocument, today: String = FinDate.todayKey()) -> [AccountBalance] {
-        let cuentas = doc.config.accounts
+        let prep = prepared(doc)
+        if let m = prep.balancesMemo, m.today == today { return m.value }
+        let cuentas = prep.config.accounts
         guard !cuentas.isEmpty else { return [] }
-        let desde = doc.config.accountsSince ?? today
+        let desde = prep.config.accountsSince ?? today
         let net = accountNet(doc: doc, from: desde, to: today)
         var out = cuentas.map { AccountBalance(id: $0.id, name: $0.name, balance: $0.balance + (net[$0.id] ?? 0)) }
         if let suelto = net[""], abs(suelto) >= 0.005 {
             out.append(AccountBalance(id: "", name: "Sin cuenta", balance: suelto))
         }
+        prep.balancesMemo = (today, out)
         return out
+    }
+
+    /// Los eventos de una fecha de este documento, con lo ya preparado.
+    static func events(doc: FinancesDocument, on dateStr: String) -> [FinancialEvent] {
+        prepared(doc).events(on: dateStr)
     }
 
     static func events(_ events: [FinancialEvent], on dateStr: String) -> [FinancialEvent] {
@@ -208,12 +206,15 @@ enum FinanceEngine {
     /// presupuesto diario antes de que el ciclo empezara. Se corrigió en las dos
     /// apps a la vez, que era la única forma de que siguieran dando lo mismo.
     static func walkStart(for doc: FinancesDocument, today: Date = Date()) -> (year: Int, month: Int) {
+        walkStart(prepared(doc), today: today)
+    }
+
+    static func walkStart(_ prep: Prepared, today: Date = Date()) -> (year: Int, month: Int) {
         let ym: String
-        if let start = doc.config.cycleStartYearMonth, !start.isEmpty {
+        if let start = prep.config.cycleStartYearMonth, !start.isEmpty {
             ym = start
         } else {
-            let dates = (doc.events.map(\.date) + doc.realExpenses.map(\.date)).sorted()
-            guard let first = dates.first, first.count >= 7 else {
+            guard let first = prep.firstDate, first.count >= 7 else {
                 let c = calendar.dateComponents([.year, .month], from: today)
                 return (c.year!, c.month!)
             }
@@ -232,28 +233,20 @@ enum FinanceEngine {
     /// desde el inicio del ciclo — igual que `projections` en FinancesPage.tsx.
     static func months(from fromYear: Int, _ fromMonth: Int, horizon: Int,
                        doc: FinancesDocument, today: Date = Date()) -> [MonthProjection] {
-        let events = doc.events
-        let overrides = doc.overrides
-        let real = doc.realExpenses
-
-        let inicio = walkStart(for: doc, today: today)
-        var (y, m) = inicio
-        var balance = doc.config.initialBalance
-        while (y, m) < (fromYear, fromMonth) {
-            let p = month(year: y, month: m, doc: doc, events: events, overrides: overrides,
-                          realExpenses: real, startBalance: balance)
-            if let last = p.days.last { balance = last.balance }
-            (y, m) = next(y, m)
-        }
+        let prep = prepared(doc)
+        let inicio = walkStart(prep, today: today)
 
         var out: [MonthProjection] = []
-        (y, m) = (fromYear, fromMonth)
+        out.reserveCapacity(max(horizon, 0))
+        var (y, m) = (fromYear, fromMonth)
         for _ in 0..<horizon {
-            let p = month(year: y, month: m, doc: doc, events: events, overrides: overrides,
-                          realExpenses: real, startBalance: balance,
-                          beforeStart: (y, m) < inicio)
-            out.append(p)
-            balance = p.days.last?.balance ?? balance
+            if (y, m) < inicio {
+                // Antes del inicio el saldo es el de partida, sin moverse.
+                out.append(month(year: y, month: m, prepared: prep,
+                                 startBalance: prep.config.initialBalance, beforeStart: true))
+            } else {
+                out.append(prep.chained(y, m, inicio: inicio))
+            }
             (y, m) = next(y, m)
         }
         return out
@@ -330,11 +323,7 @@ enum FinanceEngine {
               !mes.beforeStart
         else { return nil }
         let ym = String(format: "%04d-%02d", y, m)
-        var presupuesto = doc.config.monthlyFixedBudget
-        if let cambio = doc.config.budgetChanges.sorted(by: { $0.key > $1.key })
-            .first(where: { $0.key <= ym }) {
-            presupuesto = cambio.value
-        }
+        let presupuesto = prepared(doc).budget(for: ym)
         let hoy = key(y, m, d)
         var usadoAntes = 0.0
         var gastadoHoy = 0.0
@@ -355,14 +344,15 @@ enum FinanceEngine {
 
     static func stats(for month: MonthProjection, doc: FinancesDocument,
                       today: String = FinDate.todayKey()) -> MonthStats {
-        let events = doc.events
-        let real = doc.realExpenses
+        let prep = prepared(doc)
+        let clave = "\(month.id)|\(today)"
+        if let memo = prep.statsMemo[clave], memo.days == month.days { return memo.value }
         var s = MonthStats()
         var byCategory: [String: Double] = [:]
 
         for day in month.days {
             let pasado = day.date <= today
-            let dayEvents = Self.events(events, on: day.date)
+            let dayEvents = prep.events(on: day.date)
             for e in dayEvents where e.type == .income {
                 s.income += e.amount
                 if pasado { s.incomeSoFar += e.amount }
@@ -377,7 +367,7 @@ enum FinanceEngine {
                 }
             }
             if day.realExpense > 0 {
-                for e in real where e.date == day.date {
+                for e in prep.realListByDate[day.date] ?? [] {
                     s.expenses += e.amount
                     s.spent += e.amount
                     byCategory[e.category.isEmpty ? "Variables" : e.category, default: 0] += e.amount
@@ -397,7 +387,185 @@ enum FinanceEngine {
             }
         }
         s.categories = byCategory.map { ($0.key, $0.value) }.sorted { $0.value > $1.value }
+        prep.statsMemo[clave] = (month.days, s)
         return s
+    }
+}
+
+// MARK: - Lo que se saca del documento una sola vez
+
+extension FinanceEngine {
+    /// El documento ya desarmado: las listas tipadas, los totales por fecha y
+    /// los meses calculados. Antes cada pantalla volvía a armar todo esto desde
+    /// el JSON en cada redibujo, y recorría el ciclo entero varias veces.
+    ///
+    /// Vale mientras el documento sea exactamente el mismo: se compara por
+    /// valor, así que no hay forma de que quede viejo.
+    final class Prepared {
+        let raw: [String: JSONValue]
+        let config: FinancialConfig
+        let events: [FinancialEvent]
+        let realExpenses: [DailyRealExpense]
+        let overrides: [DailyOverride]
+        let realByDate: [String: Double]
+        let realListByDate: [String: [DailyRealExpense]]
+        /// Si hay dos ajustes para el mismo día gana el último, como en el `reduce` de la web.
+        let overrideByDate: [String: Double?]
+        /// La fecha más vieja entre eventos y gastos, para saber dónde arranca
+        /// el recorrido cuando no hay inicio de ciclo.
+        let firstDate: String?
+
+        private let monthlyFixedBudget: Double
+        private let budgetChangesDesc: [(key: String, value: Double)]
+        private let slots: [Slot]
+        private var bucketMemo: [String: [[FinancialEvent]]] = [:]
+        private var chainMemo: [String: MonthProjection] = [:]
+        private var budgetMemo: [String: Double] = [:]
+        var statsMemo: [String: (days: [DayProjection], value: MonthStats)] = [:]
+        var balancesMemo: (today: String, value: [AccountBalance])?
+
+        /// Dónde cae cada evento, resuelto una vez.
+        private enum Slot {
+            /// Recurrente: su día y el mes desde el que corre.
+            case recurring(day: Int, since: String)
+            /// Puntual, con fecha bien formada.
+            case once(ym: String, day: Int)
+            /// Nunca coincide con un día (fecha rota).
+            case never
+        }
+
+        init(_ doc: FinancesDocument) {
+            raw = doc.raw
+            config = doc.config
+            events = doc.events
+            realExpenses = doc.realExpenses
+            overrides = doc.overrides
+            monthlyFixedBudget = config.monthlyFixedBudget
+            budgetChangesDesc = config.budgetChanges.sorted { $0.key > $1.key }
+
+            var total: [String: Double] = [:]
+            var lista: [String: [DailyRealExpense]] = [:]
+            for e in realExpenses {
+                let fecha = e.date
+                total[fecha, default: 0] += e.amount
+                lista[fecha, default: []].append(e)
+            }
+            realByDate = total
+            realListByDate = lista
+
+            var ajustes: [String: Double?] = [:]
+            for o in overrides { ajustes[o.date] = o.budget }
+            overrideByDate = ajustes
+
+            firstDate = (events.map(\.date) + realExpenses.map(\.date)).min()
+
+            slots = events.map { e in
+                let fecha = e.date
+                let parts = fecha.split(separator: "-")
+                if e.isRecurring {
+                    guard parts.count == 3, let dia = Int(parts[2]) else { return .never }
+                    return .recurring(day: dia, since: "\(parts[0])-\(parts[1])")
+                }
+                guard parts.count == 3, let y = Int(parts[0]), let m = Int(parts[1]),
+                      let d = Int(parts[2]), FinanceEngine.key(y, m, d) == fecha
+                else { return .never }
+                return .once(ym: String(fecha.prefix(7)), day: d)
+            }
+        }
+
+        func budget(for ym: String) -> Double {
+            if let b = budgetMemo[ym] { return b }
+            let b = budgetChangesDesc.first { $0.key <= ym }?.value ?? monthlyFixedBudget
+            budgetMemo[ym] = b
+            return b
+        }
+
+        /// Los eventos de cada día del mes (índice = día; el 0 queda vacío),
+        /// en el orden en que están guardados.
+        func buckets(_ y: Int, _ m: Int, daysInMonth: Int) -> [[FinancialEvent]] {
+            let ym = String(format: "%04d-%02d", y, m)
+            if let b = bucketMemo[ym] { return b }
+            var out = [[FinancialEvent]](repeating: [], count: daysInMonth + 1)
+            for (i, slot) in slots.enumerated() {
+                switch slot {
+                case .recurring(let dia, let since):
+                    if ym < since { continue }
+                    let cae = min(dia, daysInMonth)
+                    if cae >= 1 { out[cae].append(events[i]) }
+                case .once(let suYM, let dia):
+                    if suYM == ym, dia >= 1, dia <= daysInMonth { out[dia].append(events[i]) }
+                case .never:
+                    continue
+                }
+            }
+            bucketMemo[ym] = out
+            return out
+        }
+
+        /// Los eventos de una fecha, contando los recurrentes.
+        func events(on dateStr: String) -> [FinancialEvent] {
+            let p = dateStr.split(separator: "-")
+            guard p.count == 3, let y = Int(p[0]), let m = Int(p[1]), let d = Int(p[2]) else { return [] }
+            // Sólo las fechas escritas como las escribe la app pasan por la
+            // tabla; cualquier otra forma se resuelve como siempre.
+            guard m >= 1, m <= 12, FinanceEngine.key(y, m, d) == dateStr else {
+                return FinanceEngine.events(events, on: dateStr)
+            }
+            let dias = FinanceEngine.daysIn(y, m)
+            guard d >= 1, d <= dias else { return FinanceEngine.events(events, on: dateStr) }
+            return buckets(y, m, daysInMonth: dias)[d]
+        }
+
+        /// Un mes del recorrido, con el saldo encadenado desde `inicio`. Los
+        /// meses ya calculados se reusan: ver diciembre no vuelve a recorrer
+        /// de enero a noviembre.
+        func chained(_ y: Int, _ m: Int, inicio: (year: Int, month: Int)) -> MonthProjection {
+            let prefijo = "\(inicio.year)-\(inicio.month)|"
+            func clave(_ y: Int, _ m: Int) -> String { prefijo + "\(y)-\(m)" }
+            if let listo = chainMemo[clave(y, m)] { return listo }
+
+            // Se retrocede hasta el último mes ya calculado (o el inicio)…
+            var pendientes: [(Int, Int)] = []
+            var (cy, cm) = (y, m)
+            var balance = config.initialBalance
+            while true {
+                if let listo = chainMemo[clave(cy, cm)] {
+                    balance = listo.days.last?.balance ?? balance
+                    break
+                }
+                pendientes.append((cy, cm))
+                if (cy, cm) == (inicio.year, inicio.month) { break }
+                (cy, cm) = FinanceEngine.previous(cy, cm)
+            }
+            // …y se avanza desde ahí.
+            var ultimo: MonthProjection?
+            for (py, pm) in pendientes.reversed() {
+                let p = FinanceEngine.month(year: py, month: pm, prepared: self, startBalance: balance)
+                chainMemo[clave(py, pm)] = p
+                if let last = p.days.last { balance = last.balance }
+                ultimo = p
+            }
+            return ultimo!
+        }
+    }
+
+    private static var lastPrepared: [Prepared] = []
+    private static let preparedLock = NSLock()
+
+    /// Lo preparado para este documento. Se guardan los dos últimos: el de la
+    /// app y, de paso, el de una vista previa o una hoja que arma el suyo.
+    static func prepared(_ doc: FinancesDocument) -> Prepared {
+        preparedLock.lock()
+        defer { preparedLock.unlock() }
+        if let i = lastPrepared.firstIndex(where: { $0.raw == doc.raw }) {
+            let p = lastPrepared[i]
+            if i != 0 { lastPrepared.swapAt(0, i) }
+            return p
+        }
+        let p = Prepared(doc)
+        lastPrepared.insert(p, at: 0)
+        if lastPrepared.count > 2 { lastPrepared.removeLast() }
+        return p
     }
 }
 
@@ -415,15 +583,30 @@ enum Money {
 
     /// Sin decimales si el monto es redondo, con dos si tiene céntimos.
     static func format(_ n: Double, doc: FinancesDocument) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.locale = Locale(identifier: doc.config.currencyLocale ?? "de-DE")
+        let config = doc.raw["config"]?.objectValue
         let abs = Swift.abs(n)
         let hasCents = abs.truncatingRemainder(dividingBy: 1) != 0
-        f.minimumFractionDigits = hasCents ? 2 : 0
-        f.maximumFractionDigits = 2
-        return symbol(for: doc.config.currency) + (f.string(from: NSNumber(value: abs)) ?? "\(abs)")
+        let f = formatter(locale: config?["currencyLocale"]?.stringValue ?? "de-DE", cents: hasCents)
+        return symbol(for: config?["currency"]?.stringValue) + (f.string(from: NSNumber(value: abs)) ?? "\(abs)")
     }
+
+    /// Un formateador por configuración regional y por "con céntimos o sin":
+    /// antes se armaba uno nuevo para cada monto de cada pantalla.
+    private static func formatter(locale: String, cents: Bool) -> NumberFormatter {
+        let clave = cents ? locale + "|c" : locale
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        if let f = formatters[clave] { return f }
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: locale)
+        f.minimumFractionDigits = cents ? 2 : 0
+        f.maximumFractionDigits = 2
+        formatters[clave] = f
+        return f
+    }
+    private static var formatters: [String: NumberFormatter] = [:]
+    private static let formatterLock = NSLock()
 
     /// Igual, pero con el signo menos delante cuando es negativo: para ejes
     /// y saldos sueltos, donde no hay una columna que diga de qué lado está.

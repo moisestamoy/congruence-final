@@ -41,17 +41,47 @@ struct StatsEngine {
     let habits: [Habit]
     let congruence: (String) -> Int
     let today: Date
+    private let memo: Memo
+
+    /// `revision` es la del `HabitStore`: mientras no cambie (ni cambie el
+    /// día), lo que ya se calculó del historial se reusa entre redibujos.
+    init(habits: [Habit], congruence: @escaping (String) -> Int, today: Date, revision: Int? = nil) {
+        self.habits = habits
+        self.congruence = congruence
+        self.today = today
+        let hoy = HabitDay.key(today)
+        if let revision, let guardado = Self.shared, guardado.revision == revision, guardado.today == hoy {
+            memo = guardado.memo
+        } else {
+            memo = Memo()
+            if let revision { Self.shared = (revision, hoy, memo) }
+        }
+    }
+
+    /// Lo que cuesta calcular y no cambia mientras el historial sea el mismo.
+    private final class Memo {
+        var keys: [Date: String] = [:]
+        var allDays: [Date]?
+        var bestWeek: (avg: Int, start: Date)??
+    }
+    private static var shared: (revision: Int, today: String, memo: Memo)?
 
     static let dowShort = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
     static let dowLong  = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"]
 
-    private var calendar: Calendar {
+    private var calendar: Calendar { Self.mondayCalendar }
+    private static let mondayCalendar: Calendar = {
         var c = Calendar.current
         c.firstWeekday = 2          // la semana empieza el lunes, como en la web
         return c
-    }
+    }()
 
-    private func key(_ d: Date) -> String { HabitDay.key(d) }
+    private func key(_ d: Date) -> String {
+        if let k = memo.keys[d] { return k }
+        let k = HabitDay.key(d)
+        memo.keys[d] = k
+        return k
+    }
     private func day(_ offset: Int, from d: Date) -> Date { HabitDay.adding(offset, to: d) }
 
     /// 0 = lunes … 6 = domingo.
@@ -71,10 +101,15 @@ struct StatsEngine {
 
     /// Desde el primer registro de cualquier hábito hasta hoy.
     var allDays: [Date] {
-        let fechas = habits.flatMap { $0.logs.keys }.sorted()
-        guard let primera = fechas.first, let inicio = HabitDay.formatter.date(from: primera)
-        else { return [] }
-        return days(from: inicio, to: today)
+        if let listo = memo.allDays { return listo }
+        var dias: [Date] = []
+        // La fecha más vieja, sin ordenar todas para quedarse con una.
+        if let primera = habits.compactMap({ $0.logs.keys.min() }).min(),
+           let inicio = HabitDay.formatter.date(from: primera) {
+            dias = days(from: inicio, to: today)
+        }
+        memo.allDays = dias
+        return dias
     }
 
     /// Los días ya vividos del período.
@@ -200,16 +235,20 @@ struct StatsEngine {
     }
 
     var bestWeek: (avg: Int, start: Date)? {
+        if let listo = memo.bestWeek { return listo }
         let dias = allDays
-        guard dias.count >= 7 else { return nil }
         var mejor: (avg: Int, start: Date)?
-        for i in 0...(dias.count - 7) {
-            let semana = Array(dias[i..<i + 7])
-            let vals = semana.map { congruence(key($0)) }.filter { $0 >= 0 }
-            guard !vals.isEmpty else { continue }
-            let avg = Int((Double(vals.reduce(0, +)) / Double(vals.count)).rounded())
-            if avg > (mejor?.avg ?? 0) { mejor = (avg, semana[0]) }
+        if dias.count >= 7 {
+            // El valor de cada día una sola vez; antes se pedía siete veces.
+            let valores = dias.map { congruence(key($0)) }
+            for i in 0...(dias.count - 7) {
+                let vals = valores[i..<i + 7].filter { $0 >= 0 }
+                guard !vals.isEmpty else { continue }
+                let avg = Int((Double(vals.reduce(0, +)) / Double(vals.count)).rounded())
+                if avg > (mejor?.avg ?? 0) { mejor = (avg, dias[i]) }
+            }
         }
+        memo.bestWeek = .some(mejor)
         return mejor
     }
 

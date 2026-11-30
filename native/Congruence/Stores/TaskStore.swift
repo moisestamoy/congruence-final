@@ -10,6 +10,7 @@ final class TaskStore {
     @ObservationIgnored var onNotesChange: (() -> Void)?
 
     private let fileURL: URL
+    @ObservationIgnored private lazy var writer = DiskWriter(url: fileURL)
 
     /// El archivo local existía pero no se pudo leer. Mientras siga así este
     /// documento no se sube; la primera bajada con éxito lo repone.
@@ -20,12 +21,14 @@ final class TaskStore {
     /// Cuándo se escribió este documento en el disco por última vez. Es lo que
     /// el primer login compara contra la nube para decidir quién manda.
     var lastLocalWrite: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+        writer.flush()
+        return (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
     }
 
     /// Copia el archivo tal como está a `carpeta`. Se usa antes de entrar con
     /// la cuenta: si la nube va a ganar, lo local no se pierde.
     func backupFile(to carpeta: URL) {
+        writer.flush()
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         try? FileManager.default.copyItem(
             at: fileURL, to: carpeta.appendingPathComponent(fileURL.lastPathComponent))
@@ -55,8 +58,8 @@ final class TaskStore {
     }
 
     private func writeToDisk() {
-        guard let data = try? JSONEncoder().encode(document) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        let copia = document
+        writer.schedule { try? JSONEncoder().encode(copia) }
     }
 
     private func commit() {
@@ -190,6 +193,7 @@ final class TaskStore {
     func addTasks(_ nuevas: [(text: String, groupId: String?, tier: TaskTier?, deadline: String?)],
                   column: TaskColumn = .pending) {
         var agregadas = 0
+        var tasks = document.tasks
         for n in nuevas {
             let text = n.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
@@ -197,10 +201,13 @@ final class TaskStore {
             if let tier = n.tier { task.tier = tier }
             if column == .doing { task.inProgress = true }
             // Mismo milisegundo para todas: el orden lo da el lugar en la lista.
-            document.tasks.append(task)
+            tasks.append(task)
             agregadas += 1
         }
-        if agregadas > 0 { commit() }
+        if agregadas > 0 {
+            document.tasks = tasks
+            commit()
+        }
     }
 
     // MARK: - La vista Nota
@@ -242,29 +249,45 @@ final class TaskStore {
         var orden = noteLines().map(\.id)
         if let after, let i = orden.firstIndex(of: after) { orden.insert(task.id, at: i + 1) }
         else { orden.append(task.id) }
-        document.tasks.append(task)
+        // Una sola copia, un solo guardado: antes cada línea rearmaba la
+        // lista entera para cambiarle un número.
+        var tasks = document.tasks
+        tasks.append(task)
+        let lugar = Self.indexById(tasks)
         for (posicion, id) in orden.enumerated() {
-            guard let i = document.tasks.firstIndex(where: { $0.id == id }) else { continue }
-            document.tasks[i].noteOrder = Double(posicion)
+            guard let i = lugar[id] else { continue }
+            tasks[i].noteOrder = Double(posicion)
         }
+        document.tasks = tasks
         commit()
         return task.id
     }
 
     func toggleTask(_ id: String) {
-        guard let i = document.tasks.firstIndex(where: { $0.id == id }) else { return }
-        let nowDone = !document.tasks[i].completed
-        document.tasks[i].completed = nowDone
-        document.tasks[i].completedAt = nowDone ? Date().timeIntervalSince1970 * 1000 : nil
-        repeatIfNeeded(id, completed: nowDone)
+        var tasks = document.tasks
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        let nowDone = !tasks[i].completed
+        tasks[i].completed = nowDone
+        tasks[i].completedAt = nowDone ? Date().timeIntervalSince1970 * 1000 : nil
+        Self.repeatIfNeeded(id, completed: nowDone, in: &tasks)
+        document.tasks = tasks
         commit()
+    }
+
+    /// Dónde está cada tarea en la lista. Si un id se repite, vale el primero,
+    /// igual que al buscarlo de a uno.
+    private static func indexById(_ tasks: [TodoTask]) -> [String: Int] {
+        var lugar: [String: Int] = [:]
+        lugar.reserveCapacity(tasks.count)
+        for (i, t) in tasks.enumerated() where lugar[t.id] == nil { lugar[t.id] = i }
+        return lugar
     }
 
     /// Una tarea que se repite: al completarla nace la siguiente con su
     /// fecha. Si se deshace, la siguiente se va, salvo que ya la hayas tocado.
-    private func repeatIfNeeded(_ id: String, completed: Bool) {
-        guard let i = document.tasks.firstIndex(where: { $0.id == id }) else { return }
-        let tarea = document.tasks[i]
+    private static func repeatIfNeeded(_ id: String, completed: Bool, in tasks: inout [TodoTask]) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        let tarea = tasks[i]
         if completed {
             guard let cada = tarea.repeats, tarea.nextId == nil else { return }
             var nueva = TodoTask(text: tarea.text, priority: tarea.priority,
@@ -273,13 +296,14 @@ final class TaskStore {
             if let t = tarea.tier { nueva.tier = t }
             nueva.notes = tarea.notes
             nueva.subtasks = tarea.subtasks.map { Subtask(text: $0.text) }
-            document.tasks[i].nextId = nueva.id
-            document.tasks.append(nueva)
+            tasks[i].nextId = nueva.id
+            tasks.append(nueva)
         } else if let siguiente = tarea.nextId {
-            let intacta = document.tasks.first { $0.id == siguiente }
+            let intacta = tasks.first { $0.id == siguiente }
                 .map { !$0.completed && !$0.inProgress } ?? false
-            if intacta { document.tasks.removeAll { $0.id == siguiente } }
-            document.tasks[i].nextId = nil
+            if intacta { tasks.removeAll { $0.id == siguiente } }
+            // Quitar la siguiente puede haber corrido el lugar de ésta.
+            if let j = tasks.firstIndex(where: { $0.id == id }) { tasks[j].nextId = nil }
         }
     }
 
@@ -290,32 +314,38 @@ final class TaskStore {
     /// Mueve una tarea de columna. Salir de "Hecho" limpia `completedAt`,
     /// para que no siga contando como completada hoy.
     func setColumn(_ column: TaskColumn, for id: String) {
-        guard let i = document.tasks.firstIndex(where: { $0.id == id }),
-              document.tasks[i].column != column else { return }
+        var tasks = document.tasks
+        guard let i = tasks.firstIndex(where: { $0.id == id }),
+              tasks[i].column != column else { return }
         lastMoved = (id, Date())
-        let estabaHecha = document.tasks[i].completed
+        let estabaHecha = tasks[i].completed
         switch column {
         case .pending:
-            document.tasks[i].completed = false
-            document.tasks[i].completedAt = nil
-            document.tasks[i].inProgress = false
+            tasks[i].completed = false
+            tasks[i].completedAt = nil
+            tasks[i].inProgress = false
         case .doing:
-            document.tasks[i].completed = false
-            document.tasks[i].completedAt = nil
-            document.tasks[i].inProgress = true
+            tasks[i].completed = false
+            tasks[i].completedAt = nil
+            tasks[i].inProgress = true
         case .done:
-            document.tasks[i].completed = true
-            document.tasks[i].completedAt = Date().timeIntervalSince1970 * 1000
-            document.tasks[i].inProgress = false
+            tasks[i].completed = true
+            tasks[i].completedAt = Date().timeIntervalSince1970 * 1000
+            tasks[i].inProgress = false
         }
-        if (column == .done) != estabaHecha { repeatIfNeeded(id, completed: column == .done) }
+        if (column == .done) != estabaHecha {
+            Self.repeatIfNeeded(id, completed: column == .done, in: &tasks)
+        }
+        document.tasks = tasks
         commit()
     }
 
     func setNotes(_ text: String, for id: String) {
-        guard let i = document.tasks.firstIndex(where: { $0.id == id }),
-              document.tasks[i].notes != text else { return }
-        document.tasks[i].notes = text
+        var tasks = document.tasks
+        guard let i = tasks.firstIndex(where: { $0.id == id }),
+              tasks[i].notes != text else { return }
+        tasks[i].notes = text
+        document.tasks = tasks
         commit()
     }
 
@@ -379,10 +409,13 @@ final class TaskStore {
             visibles.append(id)
         }
 
+        var tasks = document.tasks
+        let lugar = Self.indexById(tasks)
         for (posicion, taskId) in visibles.enumerated() {
-            guard let i = document.tasks.firstIndex(where: { $0.id == taskId }) else { continue }
-            document.tasks[i].sort = Double(posicion)
+            guard let i = lugar[taskId] else { continue }
+            tasks[i].sort = Double(posicion)
         }
+        document.tasks = tasks
         commit()
     }
 
@@ -396,21 +429,25 @@ final class TaskStore {
 
     func updateTask(_ id: String, text: String, tier: TaskTier?,
                     deadline: String?, groupId: String?) {
-        guard let i = document.tasks.firstIndex(where: { $0.id == id }) else { return }
+        var tasks = document.tasks
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        document.tasks[i].text = text
-        if let tier { document.tasks[i].tier = tier }
-        document.tasks[i].deadline = deadline
-        document.tasks[i].groupId = groupId
+        tasks[i].text = text
+        if let tier { tasks[i].tier = tier }
+        tasks[i].deadline = deadline
+        tasks[i].groupId = groupId
+        document.tasks = tasks
         commit()
     }
 
     /// Cambia un campo suelto de una tarea. Evita tener que reescribir todos
     /// los demás para tocar uno, que es como se pierden cosas.
     func modify(_ id: String, _ change: (inout TodoTask) -> Void) {
-        guard let i = document.tasks.firstIndex(where: { $0.id == id }) else { return }
-        change(&document.tasks[i])
+        var tasks = document.tasks
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        change(&tasks[i])
+        document.tasks = tasks
         commit()
     }
 
@@ -488,8 +525,10 @@ final class TaskStore {
 
     /// Las notas nuevas van arriba, como en la web.
     func addNote(title: String, content: String, on day: Date = Date()) {
-        document.notes.insert(DiaryNote(title: title, content: content, on: day), at: 0)
-        document.notes.sort { $0.createdAt > $1.createdAt }
+        var notes = document.notes
+        notes.insert(DiaryNote(title: title, content: content, on: day), at: 0)
+        notes.sort { $0.createdAt > $1.createdAt }
+        document.notes = notes
         commit()
         onNotesChange?()
     }
@@ -535,10 +574,12 @@ final class TaskStore {
     }
 
     func updateNote(_ id: String, title: String, content: String) {
-        guard let i = document.notes.firstIndex(where: { $0.id == id }) else { return }
-        document.notes[i].title = title
-        document.notes[i].content = content
-        document.notes[i].updatedAt = Date().timeIntervalSince1970 * 1000
+        var notes = document.notes
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[i].title = title
+        notes[i].content = content
+        notes[i].updatedAt = Date().timeIntervalSince1970 * 1000
+        document.notes = notes
         commit()
         onNotesChange?()
     }

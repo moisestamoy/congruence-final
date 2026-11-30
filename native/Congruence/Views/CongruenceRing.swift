@@ -91,11 +91,18 @@ struct CongruenceRing: View {
     var body: some View {
         ZStack {
             // Resplandor ambiental detrás del anillo — crece con el nivel.
-            Circle()
-                .fill(Palette.nightGlow(colors.primary, level >= 3 ? 0.18 : 0.08))
+            // Un gradiente con la caída de un círculo desenfocado: se ve
+            // igual y no se filtra una capa entera cada vez que el anillo
+            // se mueve.
+            SoftDisc(color: Palette.nightGlow(colors.primary, level >= 3 ? 0.18 : 0.08),
+                     diameter: Self.nominal * (level >= 3 ? 1.0 : 0.55),
+                     blur: Self.nominal * (level >= 3 ? 0.25 : 0.14))
+                .allowsHitTesting(false)
+            // El círculo de antes también recibía el toque: se conserva.
+            Color.clear
                 .frame(width: Self.nominal * (level >= 3 ? 1.0 : 0.55),
                        height: Self.nominal * (level >= 3 ? 1.0 : 0.55))
-                .blur(radius: Self.nominal * (level >= 3 ? 0.25 : 0.14))
+                .contentShape(Circle())
 
             ForEach(Array(ringSpecs.enumerated()), id: \.offset) { i, spec in
                 if spec.radius > 0 {

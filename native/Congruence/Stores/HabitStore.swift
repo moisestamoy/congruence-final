@@ -17,6 +17,26 @@ final class HabitStore {
     @ObservationIgnored var diaryDays: (() -> Set<String>)?
 
     private let fileURL: URL
+    @ObservationIgnored private lazy var writer = DiskWriter(url: fileURL)
+
+    /// Lo que se calcula a partir del historial. Se vacía en cada cambio del
+    /// documento, venga de acá o de la nube.
+    private struct Derived {
+        var congruence: [String: Int] = [:]
+        var streak: [String: Int] = [:]
+        var ninety: [String: Int] = [:]
+        var weekKeys: [String: [String]] = [:]
+        var lastSeven: [String: [String]] = [:]
+    }
+    @ObservationIgnored private var derived = Derived()
+    /// Sube con cada cambio del documento. Sirve a quien guarda cálculos
+    /// propios sobre el historial (las estadísticas) para saber si valen.
+    @ObservationIgnored private(set) var revision = 0
+
+    private func invalidate() {
+        derived = Derived()
+        revision &+= 1
+    }
 
     /// El archivo local existía pero no se pudo leer: lo que hay en memoria no
     /// es tu historial. Mientras siga así no se sube nada de hábitos; la
@@ -28,12 +48,14 @@ final class HabitStore {
     /// Cuándo se escribió este documento en el disco por última vez. Es lo que
     /// el primer login compara contra la nube para decidir quién manda.
     var lastLocalWrite: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+        writer.flush()
+        return (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
     }
 
     /// Copia el archivo tal como está a `carpeta`. Se usa antes de entrar con
     /// la cuenta: si la nube va a ganar, lo local no se pierde.
     func backupFile(to carpeta: URL) {
+        writer.flush()
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         try? FileManager.default.copyItem(
             at: fileURL, to: carpeta.appendingPathComponent(fileURL.lastPathComponent))
@@ -77,12 +99,13 @@ final class HabitStore {
     }
 
     private func writeToDisk() {
-        guard let data = try? JSONEncoder().encode(document) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        let copia = document
+        writer.schedule { try? JSONEncoder().encode(copia) }
     }
 
     /// Cambio local: se guarda y se avisa para subirlo.
     private func commit() {
+        invalidate()
         writeToDisk()
         onLocalChange?()
     }
@@ -92,6 +115,7 @@ final class HabitStore {
     func adoptRemote(_ remote: HabitsDocument) {
         document = remote
         isUntrusted = false
+        invalidate()
         writeToDisk()
         syncDiary()
     }
@@ -239,7 +263,16 @@ final class HabitStore {
     /// Porcentaje de congruencia del día. Devuelve -1 cuando el día entero está
     /// en pausa (no es 0%: es "no aplica"), igual que `getCongruence` en la web.
     func congruence(on day: String) -> Int {
+        // Leer `habits` deja anotado que la vista depende del documento,
+        // aunque la respuesta salga de lo ya calculado.
         guard !habits.isEmpty else { return 0 }
+        if let listo = derived.congruence[day] { return listo }
+        let valor = computeCongruence(on: day)
+        derived.congruence[day] = valor
+        return valor
+    }
+
+    private func computeCongruence(on day: String) -> Int {
         var completed = 0
         var applicable = 0
         var hasAnyLog = false
@@ -265,14 +298,18 @@ final class HabitStore {
 
     /// Días consecutivos con algo de congruencia, mirando hasta un año atrás.
     func streak(endingOn day: Date = HabitDay.current()) -> Int {
+        let clave = HabitDay.key(day)
+        _ = habits.count
+        if let listo = derived.streak[clave] { return listo }
         var count = 0
-        let today = congruence(on: HabitDay.key(day))
+        let today = congruence(on: clave)
         if today > 0 || today == -1 { count += 1 }
 
         for i in 1...365 {
             let c = congruence(on: HabitDay.key(HabitDay.adding(-i, to: day)))
             if c > 0 || c == -1 { count += 1 } else { break }
         }
+        derived.streak[clave] = count
         return count
     }
 
@@ -289,10 +326,15 @@ final class HabitStore {
 
     /// Días congruentes dentro del arco de 90 días.
     func ninetyDayCongruentDays(endingOn day: Date = HabitDay.current()) -> Int {
-        (0..<90).reduce(into: 0) { acc, i in
+        let clave = HabitDay.key(day)
+        _ = habits.count
+        if let listo = derived.ninety[clave] { return listo }
+        let valor = (0..<90).reduce(into: 0) { acc, i in
             let c = congruence(on: HabitDay.key(HabitDay.adding(-i, to: day)))
             if c > 0 || c == -1 { acc += 1 }
         }
+        derived.ninety[clave] = valor
+        return valor
     }
 
     // MARK: - Hábitos con mínimo semanal
@@ -308,11 +350,29 @@ final class HabitStore {
 
     /// Veces que se cumplió el hábito en la semana de `day`.
     func weekCount(for habit: Habit, on day: Date = HabitDay.current()) -> Int {
-        let monday = Self.weekStart(of: day)
-        return (0..<7).reduce(into: 0) { acc, i in
-            let key = HabitDay.key(HabitDay.adding(i, to: monday))
+        weekKeys(of: day).reduce(into: 0) { acc, key in
             if habit.logs[key]?.completed == true { acc += 1 }
         }
+    }
+
+    /// Las siete fechas de la semana de `day`, de lunes a domingo. Se arman
+    /// una vez por día: antes cada hábito formateaba las siete en cada lectura.
+    private func weekKeys(of day: Date) -> [String] {
+        let clave = HabitDay.key(day)
+        if let listo = derived.weekKeys[clave] { return listo }
+        let monday = Self.weekStart(of: day)
+        let keys = (0..<7).map { HabitDay.key(HabitDay.adding($0, to: monday)) }
+        derived.weekKeys[clave] = keys
+        return keys
+    }
+
+    /// Los últimos siete días hasta `day`, del más viejo al más reciente.
+    private func lastSevenKeys(endingOn day: Date) -> [String] {
+        let clave = HabitDay.key(day)
+        if let listo = derived.lastSeven[clave] { return listo }
+        let keys = (0..<7).reversed().map { HabitDay.key(HabitDay.adding(-$0, to: day)) }
+        derived.lastSeven[clave] = keys
+        return keys
     }
 
     /// El mínimo de la semana ya está cubierto. A partir de acá el hábito deja
@@ -324,16 +384,12 @@ final class HabitStore {
 
     /// Los últimos 7 días de un hábito, del más viejo al más reciente.
     func weekDots(for habit: Habit, endingOn day: Date = HabitDay.current()) -> [Bool] {
-        (0..<7).reversed().map { i in
-            habit.logs[HabitDay.key(HabitDay.adding(-i, to: day))]?.completed == true
-        }
+        lastSevenKeys(endingOn: day).map { habit.logs[$0]?.completed == true }
     }
 
     /// Los últimos 7 días del día completo: hubo congruencia o no.
     func congruenceWeekDots(endingOn day: Date = HabitDay.current()) -> [Bool] {
-        (0..<7).reversed().map { i in
-            congruence(on: HabitDay.key(HabitDay.adding(-i, to: day))) > 0
-        }
+        lastSevenKeys(endingOn: day).map { congruence(on: $0) > 0 }
     }
 
     // MARK: - Datos de ejemplo (sólo en el primer arranque, sin cuenta)

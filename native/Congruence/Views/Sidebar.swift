@@ -135,9 +135,7 @@ struct Sidebar: View {
     private var statusText: String {
         switch sync.status {
         case .synced(let date):
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "es")
-            f.timeStyle = .short
+            let f = DateFormatter.esShortTime
             return "Sincronizado · \(f.string(from: date))"
         case .syncing:          return "Sincronizando…"
         case .error(let msg):   return "Sin sincronizar · \(msg)"
