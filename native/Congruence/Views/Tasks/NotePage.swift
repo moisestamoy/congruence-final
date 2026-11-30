@@ -207,7 +207,7 @@ private struct SectionTitle: View {
             HStack(spacing: 6) {
                 Text(group.name)
                     .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Palette.text)
+                    .foregroundStyle(Color.tint(group.color))
                 if collapsed {
                     Text("\(count)")
                         .font(.system(size: 12, weight: .medium, design: .monospaced))
