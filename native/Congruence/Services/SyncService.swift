@@ -56,6 +56,13 @@ final class SyncService {
     private var hasPulled = false
     private var pushTask: Task<Void, Never>?
     private var isPushing = false
+    /// La bajada en curso. Volver a la app, el reloj de cada minuto y el
+    /// arranque piden bajar casi a la vez: se espera a la que ya está en vez
+    /// de lanzar otra en paralelo.
+    private var pullTask: Task<Void, Never>?
+    /// Sube con cada escritura en la nube (y al cambiar de cuenta). Una bajada
+    /// que leyó antes de esa escritura trae datos viejos: se descarta.
+    private var writeGeneration = 0
 
     // MARK: Estado persistido
 
@@ -148,10 +155,29 @@ final class SyncService {
 
     func refresh() async {
         guard auth.isSignedIn else { status = .signedOut; return }
-        await pull(adoptUnconditionally: false)
+        if let enCurso = pullTask {
+            await enCurso.value
+            return
+        }
+        await runPull(firstLogin: false)
+    }
+
+    /// Una bajada a la vez.
+    private func runPull(firstLogin: Bool) async {
+        let tarea = Task { [weak self] in
+            guard let self else { return }
+            await self.pull(adoptUnconditionally: false, firstLogin: firstLogin)
+        }
+        pullTask = tarea
+        await tarea.value
+        if pullTask == tarea { pullTask = nil }
     }
 
     func didSignIn() async {
+        // Si había una bajada de la sesión anterior, que termine antes de
+        // reiniciar el estado; lo que traiga ya no vale.
+        while let enCurso = pullTask { await enCurso.value }
+        writeGeneration += 1
         backupLocalBeforeSignIn()
         habitsPending = false
         habitsLastHash = nil
@@ -164,7 +190,7 @@ final class SyncService {
         saveBase("tasks", nil)
         finances.clearTombstones()
         hasPulled = false
-        await pull(adoptUnconditionally: false, firstLogin: true)
+        await runPull(firstLogin: true)
     }
 
     /// Copia los tres documentos locales, tal cual, antes del primer login.
@@ -200,25 +226,27 @@ final class SyncService {
     }
 
     private func habitsChanged() {
-        guard auth.isSignedIn else { return }
+        // Con el archivo local ilegible no hay nada propio que subir: lo que
+        // hay en memoria está vacío y fusionarlo borraría la nube.
+        guard auth.isSignedIn, !habits.isUntrusted else { return }
         habitsPending = true
         schedulePush()
     }
 
     private func tasksChanged() {
-        guard auth.isSignedIn else { return }
+        guard auth.isSignedIn, !tasks.isUntrusted else { return }
         tasksPending = true
         schedulePush()
     }
 
     private func pillarsChanged() {
-        guard auth.isSignedIn else { return }
+        guard auth.isSignedIn, !pillars.isUntrusted else { return }
         pillarsPending = true
         schedulePush()
     }
 
     private func financesChanged() {
-        guard auth.isSignedIn else { return }
+        guard auth.isSignedIn, !finances.isUntrusted else { return }
         financesPending = true
         // Se sella la edición ya, igual que la web: si la app se cierra o se
         // recarga antes de subir, esta edición sigue ganando contra la nube.
@@ -240,8 +268,24 @@ final class SyncService {
     private func pull(adoptUnconditionally force: Bool, firstLogin: Bool = false) async {
         status = .syncing
         do {
-            guard let row = try await fetchRow(columns: "habits_data,finances_data,tasks_data,stats_data,updated_at") else {
+            // Si mientras se leía la nube terminó una subida, lo leído es de
+            // antes de esa subida: adoptarlo desharía lo recién hecho. Se
+            // vuelve a leer (pocas veces: si no para, lo hará la próxima).
+            var leida: Row?
+            var limpia = false
+            for _ in 0..<3 {
+                let generacion = writeGeneration
+                leida = try await fetchRow(columns: "habits_data,finances_data,tasks_data,stats_data,updated_at")
+                if generacion == writeGeneration { limpia = true; break }
+            }
+            guard limpia else {
+                // No se consiguió una lectura limpia: no se toca nada.
+                status = .synced(Date())
+                return
+            }
+            guard let row = leida else {
                 try await insertEmptyRow()
+                habits.trustLocal(); tasks.trustLocal(); finances.trustLocal(); pillars.trustLocal()
                 hasPulled = true
                 habitsPending = true
                 financesPending = true
@@ -268,6 +312,12 @@ final class SyncService {
                 }
             }
 
+            // Un documento local ilegible nunca gana: se repone con la nube.
+            if habits.isUntrusted { habitsPending = false }
+            if tasks.isUntrusted { tasksPending = false }
+            if pillars.isUntrusted { pillarsPending = false }
+            if finances.isUntrusted { financesPending = false; financesLocalEditAt = 0 }
+
             applyHabits(row, force: force)
             applyFinances(row, force: force)
             applyTasks(row, force: force)
@@ -285,43 +335,57 @@ final class SyncService {
 
     private func applyHabits(_ row: Row, force: Bool) {
         guard let remote = row.habits else {
+            habits.trustLocal()
             habitsPending = true   // la nube no tiene hábitos: subimos los locales
             return
         }
         let hash = Self.hash(remote)
         if force || !habitsPending {
-            if force || hash != habitsLastHash { habits.adoptRemote(remote) }
+            let cambio = force || hash != habitsLastHash || habits.isUntrusted
             habitsLastHash = hash
+            // Antes de adoptar: al adoptar, el hábito del Diario puede marcar
+            // días con nota. Eso es un cambio local y tiene que quedar
+            // pendiente; apagándolo después, esas marcas nunca se subían.
             habitsPending = false
-            saveBase("habits", try? Self.jsonValue(remote))
+            // La base sólo se reescribe si la nube cambió (o si falta).
+            if cambio || !FileManager.default.fileExists(atPath: baseURL("habits").path) {
+                saveBase("habits", try? Self.jsonValue(remote))
+            }
+            if cambio { habits.adoptRemote(remote) }
         }
     }
 
     private func applyTasks(_ row: Row, force: Bool) {
         guard let remote = row.tasks else {
+            tasks.trustLocal()
             tasksPending = true   // la nube no tiene tareas: subimos las locales
             return
         }
         let hash = Self.hash(remote)
         if force || !tasksPending {
-            if force || hash != tasksLastHash { tasks.adoptRemote(remote) }
+            let cambio = force || hash != tasksLastHash || tasks.isUntrusted
             tasksLastHash = hash
             tasksPending = false
-            saveBase("tasks", remote.json)
+            if cambio || !FileManager.default.fileExists(atPath: baseURL("tasks").path) {
+                saveBase("tasks", remote.json)
+            }
+            if cambio { tasks.adoptRemote(remote) }
         }
     }
 
     private func applyPillars(_ row: Row, force: Bool) {
         guard let remote = Self.pillars(in: row.stats) else {
             // La nube todavía no tiene pilares: si acá hay algo escrito, se sube.
+            pillars.trustLocal()
             if !pillars.document.isBlank { pillarsPending = true }
             return
         }
         let hash = Self.hash(remote)
         if force || !pillarsPending {
-            if force || hash != pillarsLastHash { pillars.adoptRemote(remote) }
+            let cambio = force || hash != pillarsLastHash || pillars.isUntrusted
             pillarsLastHash = hash
             pillarsPending = false
+            if cambio { pillars.adoptRemote(remote) }
         }
     }
 
@@ -334,6 +398,7 @@ final class SyncService {
 
     private func applyFinances(_ row: Row, force: Bool) {
         guard let remote = row.finances else {
+            finances.trustLocal()
             financesPending = true
             return
         }
@@ -343,7 +408,8 @@ final class SyncService {
         // 1 ms de tolerancia: la nube guarda la hora truncada al milisegundo y acá
         // tiene decimales; sin margen, la nativa se creería siempre más nueva y
         // volvería a subir en cada apertura.
-        let localAhead = !doForce && (financesPending || financesLocalEditAt > row.updatedAt + 1)
+        let localAhead = !doForce && !finances.isUntrusted
+            && (financesPending || financesLocalEditAt > row.updatedAt + 1)
 
         if doForce {
             finances.clearTombstones()
@@ -375,10 +441,16 @@ final class SyncService {
         defer { isPushing = false }
         status = .syncing
 
-        let sendHabits = habitsPending
-        let sendFinances = financesPending
-        let sendTasks = tasksPending
-        let sendPillars = pillarsPending
+        // Un documento cuyo archivo local no se pudo leer no se sube nunca:
+        // espera a que una bajada lo reponga.
+        let sendHabits = habitsPending && !habits.isUntrusted
+        let sendFinances = financesPending && !finances.isUntrusted
+        let sendTasks = tasksPending && !tasks.isUntrusted
+        let sendPillars = pillarsPending && !pillars.isUntrusted
+        guard sendHabits || sendFinances || sendTasks || sendPillars else {
+            status = .synced(Date())
+            return
+        }
         let habitsBefore = habits.document
         let tasksBefore = tasks.document
         var habitsDoc = habitsBefore
@@ -441,6 +513,8 @@ final class SyncService {
             }
 
             try await writeRow(body)
+            // Cualquier bajada que haya leído antes de este punto quedó vieja.
+            writeGeneration += 1
 
             if sendHabits {
                 habitsLastHash = Self.hash(habitsDoc)
@@ -448,16 +522,18 @@ final class SyncService {
                 // Si editaste algo mientras subía, eso queda pendiente y no se pisa:
                 // la próxima subida lo fusiona contra esta base.
                 if habits.document == habitsBefore {
-                    if habitsDoc != habitsBefore { habits.adoptRemote(habitsDoc) }
+                    // Primero se apaga: adoptar puede marcar el hábito del
+                    // Diario, y esa marca tiene que quedar pendiente.
                     habitsPending = false
+                    if habitsDoc != habitsBefore { habits.adoptRemote(habitsDoc) }
                 }
             }
             if sendTasks {
                 tasksLastHash = Self.hash(tasksDoc)
                 saveBase("tasks", tasksDoc.json)
                 if tasks.document == tasksBefore {
-                    if tasksDoc != tasksBefore { tasks.adoptRemote(tasksDoc) }
                     tasksPending = false
+                    if tasksDoc != tasksBefore { tasks.adoptRemote(tasksDoc) }
                 }
             }
             if sendPillars {

@@ -59,15 +59,18 @@ enum WidgetBridge {
     /// Lo que se tocó en un widget mientras la app no miraba.
     @MainActor
     static func drainInbox(habits: HabitStore, tasks: TaskStore) {
-        let pendientes = WidgetShared.readInbox()
+        let pendientes = WidgetShared.drainInbox()
         guard !pendientes.isEmpty else { return }
-        WidgetShared.writeInbox([])
         for accion in pendientes {
             switch accion.kind {
             case .habit:
                 guard let h = habits.document.habits.first(where: { $0.id == accion.id }), !h.isDiary else { continue }
+                let hecho = h.log(on: accion.day)?.completed == true
+                // El toque dice cómo tiene que quedar. Si ya está así (lo
+                // marcaste en otro lado, o el widget mostraba algo viejo), no
+                // se toca: antes se invertía y desmarcaba lo hecho.
+                if let queda = accion.done, queda == hecho { continue }
                 if h.type == .numeric {
-                    let hecho = h.log(on: accion.day)?.completed == true
                     habits.setValue(hecho ? 0 : h.goal, for: h.id, on: accion.day)
                 } else {
                     habits.toggle(h.id, on: accion.day)

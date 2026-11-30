@@ -22,13 +22,17 @@ struct CongruenceApp: App {
         // Escribir en el Diario cumple su hábito: los dos stores se avisan.
         store.diaryDays = { [weak tasks] in tasks?.diaryDays() ?? [] }
         tasks.onNotesChange = { [weak store] in store?.syncDiary() }
-        store.syncDiary()
         _store = State(initialValue: store)
         _finances = State(initialValue: finances)
         _tasks = State(initialValue: tasks)
         _pillars = State(initialValue: pillars)
         _auth = State(initialValue: auth)
-        _sync = State(initialValue: SyncService(habits: store, finances: finances, tasks: tasks, pillars: pillars, auth: auth))
+        let sync = SyncService(habits: store, finances: finances, tasks: tasks, pillars: pillars, auth: auth)
+        _sync = State(initialValue: sync)
+        // Después de enganchar la sincronización: si esto marca días del
+        // Diario, el cambio queda anotado para subir. Antes corría primero y
+        // esas marcas se guardaban acá pero nunca llegaban a la nube.
+        store.syncDiary()
     }
 
     var body: some Scene {
@@ -73,9 +77,15 @@ struct CongruenceApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     Task { await sync.refresh() }
                 }
-                .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
-                    guard NSApplication.shared.isActive else { return }
-                    Task { await sync.refresh() }
+                // Un solo reloj por ventana. Como `Timer.publish` en el cuerpo de
+                // la app se volvía a crear en cada redibujo (cada cambio de
+                // sección), el minuto nunca era un minuto.
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(60))
+                        guard !Task.isCancelled, NSApplication.shared.isActive else { continue }
+                        await sync.refresh()
+                    }
                 }
                 #endif
                 // Igual que la web al volver a la pestaña: al volver a la app, baja.

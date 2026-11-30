@@ -92,6 +92,13 @@ struct Habit: Codable, Identifiable, Hashable {
     var archived: Bool?
     var isDemo: Bool?
     var extras: [String: JSONValue] = [:]
+    /// Marcas que no se pudieron leer (una fecha que no es texto, por
+    /// ejemplo), tal cual vinieron. Antes una sola marca rota hacía descartar
+    /// todo el historial del hábito, y la siguiente subida lo borraba de la
+    /// nube. Ahora se guardan y se devuelven intactas.
+    var unreadableLogs: [String: JSONValue] = [:]
+    /// `logs` entero cuando no vino como un objeto.
+    var unreadableLogsValue: JSONValue?
 
     var identityAxis: IdentityAxis? {
         get { identityAxisRaw.flatMap(IdentityAxis.init(rawValue:)) }
@@ -173,8 +180,15 @@ struct Habit: Codable, Identifiable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
-        id = try c.decode(String.self, forKey: AnyKey("id"))
-        title = try c.decodeIfPresent(String.self, forKey: AnyKey("title")) ?? ""
+        if let texto = try? c.decode(String.self, forKey: AnyKey("id")) {
+            id = texto
+        } else if let n = try? c.decode(Double.self, forKey: AnyKey("id")) {
+            // Un id numérico se lee igual: mejor eso que frenar toda la bajada.
+            id = n == n.rounded() ? String(Int(n)) : String(n)
+        } else {
+            id = try c.decode(String.self, forKey: AnyKey("id"))
+        }
+        title = (try? c.decodeIfPresent(String.self, forKey: AnyKey("title"))) ?? ""
         subtitle = try? c.decodeIfPresent(String.self, forKey: AnyKey("subtitle"))
         type = (try? c.decodeIfPresent(HabitKind.self, forKey: AnyKey("type"))) ?? .boolean
         goal = (try? c.decodeIfPresent(Double.self, forKey: AnyKey("goal"))) ?? 1
@@ -182,7 +196,20 @@ struct Habit: Codable, Identifiable, Hashable {
         color = (try? c.decodeIfPresent(String.self, forKey: AnyKey("color"))) ?? "#22d3ee"
         icon = try? c.decodeIfPresent(String.self, forKey: AnyKey("icon"))
         identityAxisRaw = try? c.decodeIfPresent(String.self, forKey: AnyKey("identityAxis"))
-        logs = (try? c.decodeIfPresent([String: HabitLog].self, forKey: AnyKey("logs"))) ?? [:]
+        // Marca por marca: una rota no se lleva puestas a las demás.
+        var leidas: [String: HabitLog] = [:]
+        if let dentro = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("logs")) {
+            for key in dentro.allKeys {
+                if let log = try? dentro.decode(HabitLog.self, forKey: key) {
+                    leidas[key.stringValue] = log
+                } else if let crudo = try? dentro.decode(JSONValue.self, forKey: key) {
+                    unreadableLogs[key.stringValue] = crudo
+                }
+            }
+        } else if let crudo = try? c.decodeIfPresent(JSONValue.self, forKey: AnyKey("logs")), crudo != .null {
+            unreadableLogsValue = crudo
+        }
+        logs = leidas
         archived = try? c.decodeIfPresent(Bool.self, forKey: AnyKey("archived"))
         isDemo = try? c.decodeIfPresent(Bool.self, forKey: AnyKey("isDemo"))
         extras = try c.extras(excluding: Self.known)
@@ -199,7 +226,15 @@ struct Habit: Codable, Identifiable, Hashable {
         try c.encode(color, forKey: AnyKey("color"))
         try c.encodeIfPresent(icon, forKey: AnyKey("icon"))
         try c.encodeIfPresent(identityAxisRaw, forKey: AnyKey("identityAxis"))
-        try c.encode(logs, forKey: AnyKey("logs"))
+        if logs.isEmpty, unreadableLogs.isEmpty, let crudo = unreadableLogsValue {
+            try c.encode(crudo, forKey: AnyKey("logs"))
+        } else {
+            var dentro = c.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("logs"))
+            for (dia, log) in logs { try dentro.encode(log, forKey: AnyKey(dia)) }
+            for (dia, crudo) in unreadableLogs where logs[dia] == nil {
+                try dentro.encode(crudo, forKey: AnyKey(dia))
+            }
+        }
         try c.encodeIfPresent(archived, forKey: AnyKey("archived"))
         try c.encodeIfPresent(isDemo, forKey: AnyKey("isDemo"))
         try c.encodeExtras(extras)

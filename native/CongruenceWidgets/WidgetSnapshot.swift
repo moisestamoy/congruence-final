@@ -61,6 +61,10 @@ struct WidgetAction: Codable, Equatable {
     var kind: Kind
     var id: String
     var day: String
+    /// Cómo tiene que quedar el hábito, no "cámbialo": un toque hecho sobre
+    /// un resumen viejo, o repetido, ya no desmarca lo que estaba marcado.
+    /// `nil` en los toques guardados por una versión anterior.
+    var done: Bool? = nil
 }
 
 enum WidgetShared {
@@ -110,14 +114,37 @@ enum WidgetShared {
         try? data.write(to: url, options: .atomic)
     }
 
-    static func readInbox() -> [WidgetAction] {
-        guard let url = inboxURL, let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([WidgetAction].self, from: data)) ?? []
+    /// Un archivo por toque. Con una sola lista compartida, la app la leía y
+    /// la vaciaba, y un toque que caía en el medio se perdía.
+    private static var inboxFolder: URL? { folder?.appendingPathComponent("widget-inbox", isDirectory: true) }
+
+    /// Deja un toque en la bandeja.
+    static func enqueue(_ action: WidgetAction) {
+        guard let dir = inboxFolder, let data = try? JSONEncoder().encode(action) else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // El milisegundo delante: al ordenar por nombre salen en el orden en que se tocaron.
+        let nombre = String(format: "%015.0f-%@.json", Date().timeIntervalSince1970 * 1000, UUID().uuidString)
+        try? data.write(to: dir.appendingPathComponent(nombre), options: .atomic)
     }
 
-    static func writeInbox(_ actions: [WidgetAction]) {
-        guard let url = inboxURL else { return }
-        if actions.isEmpty { try? FileManager.default.removeItem(at: url); return }
-        if let data = try? JSONEncoder().encode(actions) { try? data.write(to: url, options: .atomic) }
+    /// Saca los toques pendientes, en orden. Cada archivo se borra al leerlo,
+    /// así que uno que llegue mientras tanto queda para la próxima.
+    static func drainInbox() -> [WidgetAction] {
+        var out: [WidgetAction] = []
+        // La lista única de versiones anteriores, por si quedó algo.
+        if let url = inboxURL, let data = try? Data(contentsOf: url) {
+            out += (try? JSONDecoder().decode([WidgetAction].self, from: data)) ?? []
+            try? FileManager.default.removeItem(at: url)
+        }
+        guard let dir = inboxFolder,
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        else { return out }
+        for file in files.filter({ $0.pathExtension == "json" })
+            .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            guard let data = try? Data(contentsOf: file) else { continue }
+            try? FileManager.default.removeItem(at: file)
+            if let accion = try? JSONDecoder().decode(WidgetAction.self, from: data) { out.append(accion) }
+        }
+        return out
     }
 }

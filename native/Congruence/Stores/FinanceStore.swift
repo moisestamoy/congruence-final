@@ -50,6 +50,12 @@ final class FinanceStore {
     }
     private let tombstonesURL: URL
 
+    /// El archivo local existía pero no se pudo leer. Mientras siga así las
+    /// finanzas no se suben; la primera bajada con éxito las repone.
+    private(set) var isUntrusted: Bool
+    /// La nube no tiene este documento: no hay nada que reponer ni que pisar.
+    func trustLocal() { isUntrusted = false }
+
     init(directory: URL? = nil) {
         let dir = directory ?? FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -58,12 +64,19 @@ final class FinanceStore {
         fileURL = dir.appendingPathComponent("finances.json")
         tombstonesURL = dir.appendingPathComponent("finances-deleted.json")
 
+        var ilegible = false
         if let data = try? Data(contentsOf: fileURL),
            let doc = try? JSONDecoder().decode(FinancesDocument.self, from: data) {
             document = doc
         } else {
             document = .empty
+            // Estaba pero no se entendió: se aparta en vez de pisarlo.
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                StoreRecovery.quarantine(fileURL)
+                ilegible = true
+            }
         }
+        isUntrusted = ilegible
         if let data = try? Data(contentsOf: tombstonesURL),
            let ids = try? JSONDecoder().decode([String].self, from: data) {
             deletedExpenseIds = Set(ids)
@@ -95,6 +108,11 @@ final class FinanceStore {
         if !deletedExpenseIds.isEmpty {
             clean.realExpenses = clean.realExpenses.filter { !deletedExpenseIds.contains($0.id) }
         }
+        let eraDudoso = isUntrusted
+        isUntrusted = false
+        // Lo mismo que ya hay: nada que guardar ni que redibujar. La bajada de
+        // cada minuto casi siempre cae acá.
+        guard clean != document || eraDudoso else { return }
         document = clean
         writeToDisk()
     }

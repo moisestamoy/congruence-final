@@ -166,13 +166,15 @@ struct ToggleHabitIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         var snap = WidgetShared.read()
+        var queda: Bool?
         if let i = snap.habits.firstIndex(where: { $0.id == habitId }) {
             snap.habits[i].done.toggle()
+            queda = snap.habits[i].done
             let total = snap.habits.count
             snap.percent = total == 0 ? 0 : Int((Double(snap.habits.filter(\.done).count) / Double(total) * 100).rounded())
             WidgetShared.write(snap)
         }
-        WidgetShared.writeInbox(WidgetShared.readInbox() + [WidgetAction(kind: .habit, id: habitId, day: snap.day)])
+        WidgetShared.enqueue(WidgetAction(kind: .habit, id: habitId, day: snap.day, done: queda))
         WidgetBell.ring()
         return .result()
     }
@@ -197,7 +199,7 @@ struct CompleteTaskIntent: AppIntent {
             }
         }
         WidgetShared.write(snap)
-        WidgetShared.writeInbox(WidgetShared.readInbox() + [WidgetAction(kind: .task, id: taskId, day: snap.day)])
+        WidgetShared.enqueue(WidgetAction(kind: .task, id: taskId, day: snap.day, done: true))
         WidgetBell.ring()
         return .result()
     }

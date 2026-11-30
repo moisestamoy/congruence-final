@@ -11,6 +11,12 @@ final class TaskStore {
 
     private let fileURL: URL
 
+    /// El archivo local existía pero no se pudo leer. Mientras siga así este
+    /// documento no se sube; la primera bajada con éxito lo repone.
+    private(set) var isUntrusted = false
+    /// La nube no tiene este documento: no hay nada que reponer ni que pisar.
+    func trustLocal() { isUntrusted = false }
+
     /// Cuándo se escribió este documento en el disco por última vez. Es lo que
     /// el primer login compara contra la nube para decidir quién manda.
     var lastLocalWrite: Date? {
@@ -32,6 +38,11 @@ final class TaskStore {
             document = doc
         } else {
             document = .empty
+            // Estaba pero no se entendió: se aparta en vez de pisarlo.
+            if FileManager.default.fileExists(atPath: self.fileURL.path) {
+                StoreRecovery.quarantine(self.fileURL)
+                isUntrusted = true
+            }
         }
     }
 
@@ -55,6 +66,7 @@ final class TaskStore {
 
     func adoptRemote(_ remote: TasksDocument) {
         document = remote
+        isUntrusted = false
         writeToDisk()
         onNotesChange?()
     }

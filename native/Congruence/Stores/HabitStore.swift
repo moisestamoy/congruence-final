@@ -18,6 +18,13 @@ final class HabitStore {
 
     private let fileURL: URL
 
+    /// El archivo local existía pero no se pudo leer: lo que hay en memoria no
+    /// es tu historial. Mientras siga así no se sube nada de hábitos; la
+    /// primera bajada con éxito repone el documento y lo apaga.
+    private(set) var isUntrusted = false
+    /// La nube no tiene este documento: no hay nada que reponer ni que pisar.
+    func trustLocal() { isUntrusted = false }
+
     /// Cuándo se escribió este documento en el disco por última vez. Es lo que
     /// el primer login compara contra la nube para decidir quién manda.
     var lastLocalWrite: Date? {
@@ -34,7 +41,9 @@ final class HabitStore {
 
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? HabitStore.defaultFileURL()
-        self.document = HabitStore.load(from: self.fileURL)
+        let (doc, ilegible) = HabitStore.load(from: self.fileURL)
+        self.document = doc
+        self.isUntrusted = ilegible
     }
 
     // MARK: - Persistencia local
@@ -47,18 +56,24 @@ final class HabitStore {
         return dir.appendingPathComponent("habits.json")
     }
 
-    private static func load(from url: URL) -> HabitsDocument {
-        guard let data = try? Data(contentsOf: url) else {
-            return HabitsDocument(habits: seed)
+    /// El documento y si el archivo estaba pero no se entendió.
+    private static func load(from url: URL) -> (HabitsDocument, Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return (HabitsDocument(habits: seed), false)
         }
-        if let doc = try? JSONDecoder().decode(HabitsDocument.self, from: data) {
-            return doc
+        if let data = try? Data(contentsOf: url) {
+            if let doc = try? JSONDecoder().decode(HabitsDocument.self, from: data) {
+                return (doc, false)
+            }
+            // Formato anterior: sólo el arreglo de hábitos.
+            if let habits = try? JSONDecoder().decode([Habit].self, from: data) {
+                return (HabitsDocument(habits: habits), false)
+            }
         }
-        // Formato anterior: sólo el arreglo de hábitos.
-        if let habits = try? JSONDecoder().decode([Habit].self, from: data) {
-            return HabitsDocument(habits: habits)
-        }
-        return HabitsDocument(habits: seed)
+        // Ilegible: se aparta y se arranca vacío, sin ejemplos que confundan
+        // ni un guardado que pise el archivo.
+        StoreRecovery.quarantine(url)
+        return (HabitsDocument(habits: []), true)
     }
 
     private func writeToDisk() {
@@ -76,6 +91,7 @@ final class HabitStore {
     /// si avisara, volvería a subir lo mismo que acaba de bajar.
     func adoptRemote(_ remote: HabitsDocument) {
         document = remote
+        isUntrusted = false
         writeToDisk()
         syncDiary()
     }
@@ -184,6 +200,8 @@ final class HabitStore {
         guard let i = index(of: edited.id) else { return }
         var merged = edited
         merged.logs = document.habits[i].logs
+        merged.unreadableLogs = document.habits[i].unreadableLogs
+        merged.unreadableLogsValue = document.habits[i].unreadableLogsValue
         merged.extras = document.habits[i].extras
         // Los extras guardados mandan para no perder nada de la web, pero la
         // frecuencia sí la edita esta hoja, así que esa pasa por encima.

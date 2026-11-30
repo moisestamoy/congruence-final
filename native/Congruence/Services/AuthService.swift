@@ -85,8 +85,24 @@ final class AuthService {
         return try await refresh()
     }
 
+    /// La renovación en curso. El token de renovación sirve una sola vez: si
+    /// dos pedidos lo usaran a la vez, el segundo fallaría y cerraba la sesión.
+    /// Ahora todos esperan a la misma.
+    private var refreshTask: Task<String, Error>?
+
     @discardableResult
     func refresh() async throws -> String {
+        if let enCurso = refreshTask { return try await enCurso.value }
+        let tarea = Task { [weak self] () throws -> String in
+            guard let self else { throw AuthError.sessionExpired }
+            return try await self.performRefresh()
+        }
+        refreshTask = tarea
+        defer { if refreshTask == tarea { refreshTask = nil } }
+        return try await tarea.value
+    }
+
+    private func performRefresh() async throws -> String {
         guard let current = session else { throw AuthError.sessionExpired }
         do {
             let renewed = try await requestToken(
@@ -96,13 +112,14 @@ final class AuthService {
             session = renewed
             persist()
             return renewed.accessToken
-        } catch AuthError.network {
-            throw AuthError.network
-        } catch {
-            // El token de renovación ya no sirve: hay que volver a entrar.
+        } catch AuthError.sessionExpired {
+            // El servidor dijo, con todas las letras, que el token de
+            // renovación ya no sirve: hay que volver a entrar.
             signOut()
             throw AuthError.sessionExpired
         }
+        // Cualquier otro fallo (sin red, el servidor caído, demasiados
+        // pedidos) no cierra la sesión: se reintenta en la próxima vuelta.
     }
 
     // MARK: - Red
@@ -145,6 +162,15 @@ final class AuthService {
             let err = try? JSONDecoder().decode(ErrorResponse.self, from: data)
             let code = err?.error_code ?? err?.error ?? ""
             if code == "email_not_confirmed" { throw AuthError.emailNotConfirmed }
+            if grant == "refresh_token" {
+                // Sólo estos códigos significan "esta sesión murió".
+                let muerta: Set<String> = [
+                    "invalid_grant", "refresh_token_not_found", "refresh_token_already_used",
+                    "session_not_found", "session_expired", "user_not_found", "user_banned"
+                ]
+                if muerta.contains(code) { throw AuthError.sessionExpired }
+                throw AuthError.server(err?.msg ?? err?.error_description ?? "Error \(status) al renovar la sesión.")
+            }
             if code == "invalid_credentials" || code == "invalid_grant" { throw AuthError.invalidCredentials }
             throw AuthError.server(err?.msg ?? err?.error_description ?? "Error \(status) al entrar.")
         }
