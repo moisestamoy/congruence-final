@@ -1,5 +1,6 @@
 // Congruence · conector propio para Claude y Grok (servidor MCP, transporte HTTP "streamable", respuestas JSON).
 // URL: https://vbtshztpqlliytgbdjzm.supabase.co/functions/v1/congruence-mcp  ·  clave en el encabezado x-api-key
+// Claude.ai (conector personalizado) también solo acepta URL: …/congruence-mcp/c/<clave de Claude>.
 // Grok (xAI) no deja mandar encabezados: usa …/congruence-mcp/g/<clave de Grok>, una clave aparte (Vault
 // mcp_congruence_grok_token) que se corta sola sin tocar la de Claude: ./herramientas/clave_conector.sh grok [rotar]
 // Las claves se validan contra el Vault (supabase/mcp-congruence.sql). Todo es de SOLO LECTURA y lee únicamente
@@ -104,6 +105,7 @@ const herramientas: any[] = [
           };
         }),
         prioritarias_pendientes: tareas.filter((t: any) => t.tier === "key").map((t: any) => t.text),
+        prioridades_de_la_semana: tareas.filter((t: any) => t.focus === "week").map((t: any) => t.text),
         vencen_este_dia: tareas.filter((t: any) => t.deadline === dia).map((t: any) => t.text),
         vencidas: tareas.filter((t: any) => t.deadline && t.deadline < dia).map((t: any) => ({ tarea: t.text, vencio: t.deadline })),
         gastado_este_dia: gastosDe(d.finances_data).filter((g: any) => g.date === dia).reduce((s: number, g: any) => s + Number(g.amount || 0), 0),
@@ -159,6 +161,7 @@ const herramientas: any[] = [
       solo_prioritarias: { type: "boolean" },
       grupo: { type: "string", description: "Nombre del grupo." },
       texto: { type: "string", description: "Busca en el texto de la tarea." },
+      prioridad: { type: "string", enum: ["semana", "mes"], description: "Solo las marcadas como prioridad de la semana o del mes." },
     } },
     run: (d: any, a: any) => {
       const grupos = Object.fromEntries((d.tasks_data?.groups || []).map((g: any) => [g.id, g.name]));
@@ -167,6 +170,7 @@ const herramientas: any[] = [
       return (d.tasks_data?.tasks || [])
         .filter((t: any) => !!t.completed === hechas)
         .filter((t: any) => !a.solo_prioritarias || t.tier === "key")
+        .filter((t: any) => !a.prioridad || t.focus === (a.prioridad === "mes" ? "month" : "week"))
         .filter((t: any) => !a.grupo || (grupos[t.groupId] || "").toLowerCase().includes(String(a.grupo).toLowerCase()))
         .filter((t: any) => !a.texto || String(t.text || "").toLowerCase().includes(String(a.texto).toLowerCase()))
         .sort((x: any, y: any) => hechas ? (y.completedAt || 0) - (x.completedAt || 0) : (x.createdAt || 0) - (y.createdAt || 0))
@@ -174,6 +178,7 @@ const herramientas: any[] = [
         .map((t: any) => ({
           tarea: t.text, tipo: tipo[t.tier] || "sin clasificar", grupo: grupos[t.groupId] || null,
           fecha_limite: t.deadline || null, en_curso: !!t.inProgress,
+          prioridad_de: t.focus === "week" ? "la semana" : t.focus === "month" ? "el mes" : null,
           ...(hechas && t.completedAt ? { hecha: new Date(t.completedAt).toISOString().slice(0, 10) } : {}),
         }));
     },
@@ -230,12 +235,33 @@ const herramientas: any[] = [
       const hoy = hoyClave();
       const desde = valida(a.desde) ? a.desde : hoy.slice(0, 8) + "01";
       const hasta = valida(a.hasta) ? a.hasta : hoy;
+      const bancos = Object.fromEntries((d.finances_data?.config?.accounts || []).map((c: any) => [c.id, c.name]));
       return gastosDe(d.finances_data)
         .filter((g: any) => g.date >= desde && g.date <= hasta)
         .filter((g: any) => !a.categoria || String(g.category || "").toLowerCase().includes(String(a.categoria).toLowerCase()))
         .sort((x: any, y: any) => (x.date < y.date ? 1 : -1))
         .slice(0, 300)
-        .map((g: any) => ({ fecha: g.date, monto: g.amount, categoria: g.category, nota: g.note || null }));
+        .map((g: any) => ({ fecha: g.date, monto: g.amount, categoria: g.category, nota: g.note || null, banco: bancos[g.account] || null }));
+    },
+  },
+  {
+    name: "bancos",
+    description: "Los bancos de Finanzas: saldo de partida (el día desde el que cuenta cada banco), lo gastado desde entonces por banco y un saldo aproximado. No cuenta ingresos ni fijos recurrentes: el saldo exacto está en la app.",
+    inputSchema: { type: "object", properties: {} },
+    run: (d: any) => {
+      const f = d.finances_data || {};
+      const desde = f.config?.accountsSince || "";
+      const gs = gastosDe(f).filter((g: any) => g.date >= desde);
+      const suma = (xs: any[]) => Math.round(xs.reduce((s, g) => s + Number(g.amount || 0), 0) * 100) / 100;
+      return {
+        cuenta_desde: desde || null,
+        bancos: (f.config?.accounts || []).map((c: any) => {
+          const gastado = suma(gs.filter((g: any) => g.account === c.id));
+          return { banco: c.name, saldo_de_partida: c.balance, gastado_desde: gastado, saldo_aproximado: Math.round((c.balance - gastado) * 100) / 100 };
+        }),
+        gastos_sin_banco_desde: suma(gs.filter((g: any) => !g.account)),
+        saldo_inicial_total: f.config?.initialBalance ?? null,
+      };
     },
   },
 ];
@@ -250,8 +276,9 @@ async function manejar(msg: any) {
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.0.0" },
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.1.0" },
       instructions: "Datos personales de Congruence (solo lectura). Responde en español neutro. " +
+        "Las tareas pueden ser prioridad de la semana o del mes (campo prioridad_de), y los gastos llevan el banco del que salieron. " +
         "Estabilidad = % de hábitos cumplidos del día; los días en pausa (descanso o imprevisto) no cuentan, y un hábito semanal " +
         "que ya cumplió su mínimo sale del cálculo. El día empieza a las 5 AM. Racha = días seguidos con algo cumplido." });
   }
@@ -276,9 +303,15 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   // la clave de Claude llega SOLO por encabezado; la de Grok, en la ruta /g/<clave> (Grok no manda encabezados)
   const clave = req.headers.get("x-api-key") || "";
-  const enRuta = (new URL(req.url).pathname.match(/\/g\/([A-Za-z0-9]{32,})\/?$/) || [])[1] || "";
+  // /c/<clave> es para la pantalla "conector personalizado" de Claude, que solo acepta una URL: usa la MISMA clave
+  // del encabezado x-api-key (Vault mcp_congruence_token), así que rotarla corta las dos formas a la vez.
+  const m = new URL(req.url).pathname.match(/\/([gc])\/([A-Za-z0-9]{32,})\/?$/) || [];
+  const enRuta = m[2] || "";
   let es = false;
-  try { es = clave ? await rpc("mcp_token_ok", { p: clave }) : enRuta ? await rpc("mcp_token_grok_ok", { p: enRuta }) : false; } catch (_) { es = false; }
+  try {
+    es = clave ? await rpc("mcp_token_ok", { p: clave })
+      : enRuta ? await rpc(m[1] === "c" ? "mcp_token_ok" : "mcp_token_grok_ok", { p: enRuta }) : false;
+  } catch (_) { es = false; }
   // 403 y no 401: un 401 hace que Claude intente un inicio de sesión OAuth que este conector no usa
   if (!es) return json({ error: "clave inválida o faltante" }, 403);
   if (req.method === "GET") return new Response("Congruence · conector MCP (usa POST)", { status: 405, headers: { ...CORS, Allow: "POST" } });
