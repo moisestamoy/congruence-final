@@ -392,6 +392,10 @@ final class FinanceStore {
         document = fresh
         deletedExpenseIds.formUnion(old.realExpenses.map(\.id))
         commit()
+        // Empezar de nuevo vuelve a ofrecer "Prepara el mes": es el paso que
+        // sigue, aunque antes lo hubieras hecho o dejado para después.
+        UserDefaults.standard.removeObject(forKey: "fin.monthStart.done")
+        UserDefaults.standard.removeObject(forKey: "fin.monthStart.later")
     }
 
     private func backupBeforeReset() {
