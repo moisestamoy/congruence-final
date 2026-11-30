@@ -43,6 +43,22 @@ extension View {
     }
 }
 
+extension View {
+    /// En el iPhone una hoja con campos tiene que poder desplazarse: si no,
+    /// el teclado tapa el botón de guardar y lo de abajo queda cortado. En la
+    /// Mac la hoja mide lo que mide su contenido y no hace falta.
+    @ViewBuilder
+    func sheetScroll() -> some View {
+        #if os(iOS)
+        ScrollView { self }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        #else
+        self
+        #endif
+    }
+}
+
 /// El botón + de la barra del teléfono. Cada pantalla mira este número y,
 /// cuando sube, crea lo suyo: un hábito, un movimiento, una tarea.
 private struct PhonePlusKey: EnvironmentKey {

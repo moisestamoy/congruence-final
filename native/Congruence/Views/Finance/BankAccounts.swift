@@ -35,7 +35,7 @@ struct AccountsEditor: View {
             ForEach($rows) { $row in
                 HStack(spacing: 8) {
                     DarkField(placeholder: "Banco", text: $row.name)
-                    DarkField(placeholder: "Saldo", text: $row.amount, width: 130)
+                    DarkField(placeholder: "Saldo", text: $row.amount, width: 130, kind: .signed)
                     Button {
                         withAnimation(.smooth(duration: 0.2)) { rows.removeAll { $0.id == row.id } }
                     } label: {

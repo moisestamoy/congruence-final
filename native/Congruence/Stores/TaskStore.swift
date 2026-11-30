@@ -111,28 +111,6 @@ final class TaskStore {
         commit()
     }
 
-    /// Agrupadas, en el orden en que están los grupos; las sueltas al final.
-    func grouped(groupId: String? = nil, onlyPriority: Bool = false,
-                 query: String = "") -> [(group: TaskGroup?, tasks: [TodoTask])] {
-        let list = pending(groupId: groupId, onlyPriority: onlyPriority, query: query)
-        let groups = document.groups
-        var buckets: [String: [TodoTask]] = [:]
-        var loose: [TodoTask] = []
-        for t in list {
-            if let g = t.groupId, groups.contains(where: { $0.id == g }) {
-                buckets[g, default: []].append(t)
-            } else {
-                loose.append(t)
-            }
-        }
-        var out: [(TaskGroup?, [TodoTask])] = groups.compactMap { g in
-            guard let tasks = buckets[g.id] else { return nil }
-            return (g, tasks)
-        }
-        if !loose.isEmpty { out.append((nil, loose)) }
-        return out.map { (group: $0.0, tasks: $0.1) }
-    }
-
     /// Lo de hoy: pendientes que vencen hoy o que ya vencieron.
     func dueToday(_ now: Date = Date()) -> [TodoTask] {
         let today = HabitDay.key(now)

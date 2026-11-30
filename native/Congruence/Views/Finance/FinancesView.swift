@@ -192,6 +192,8 @@ struct FinancesView: View {
         .onAppear { ringIfNew(alerts.count) }
         .onChange(of: alerts.count) { _, n in ringIfNew(n) }
         .help(alerts.isEmpty ? "Sin alertas" : alerts.count == 1 ? "1 tramo en riesgo o déficit" : "\(alerts.count) tramos en riesgo o déficit")
+        .accessibilityLabel("Alertas")
+        .accessibilityValue(alerts.isEmpty ? "Sin alertas" : alerts.count == 1 ? "1 tramo en riesgo o déficit" : "\(alerts.count) tramos en riesgo o déficit")
     }
 
     private func ringIfNew(_ count: Int) {
@@ -238,6 +240,7 @@ struct FinancesView: View {
         }
         .buttonStyle(.pressable)
         .help("Reiniciar: nuevo ciclo o borrado total")
+        .accessibilityLabel("Reiniciar finanzas")
     }
 
     private var horizonPicker: some View {
@@ -279,11 +282,13 @@ struct FinancesView: View {
         }
         .buttonStyle(.pressable)
         .help("Presupuesto del mes")
+        .accessibilityLabel("Presupuesto del mes")
     }
 
     private var monthNavigator: some View {
         HStack(spacing: 0) {
             navButton("chevron.left") { shift(-1) }
+                .accessibilityLabel("Mes anterior")
             Text(rangeTitle)
                 .font(.system(size: 11, weight: .bold))
                 .tracking(0.8)
@@ -293,6 +298,7 @@ struct FinancesView: View {
                 .minimumScaleFactor(0.8)
                 .frame(minWidth: 190, maxWidth: isCompact ? .infinity : nil)
             navButton("chevron.right") { shift(1) }
+                .accessibilityLabel("Mes siguiente")
         }
         .padding(3)
         .background(Palette.inputBackground, in: RoundedRectangle(cornerRadius: Radius.card))
@@ -465,6 +471,7 @@ struct MetricCards: View {
                         HStack(spacing: 6) {
                             TextField("", text: $draft)
                                 .textFieldStyle(.plain)
+                                .fieldKind(.signed)
                                 .font(.system(size: 12, design: .monospaced))
                                 .padding(.horizontal, 8)
                                 .frame(width: 110, height: 24)
@@ -472,8 +479,11 @@ struct MetricCards: View {
                                 .onSubmit(commitBalance)
                             Button("✓", action: commitBalance).buttonStyle(.pressable)
                                 .foregroundStyle(FinPalette.income)
+                                .accessibilityLabel("Guardar saldo")
                             Button("✕") { editingBalance = false }.buttonStyle(.pressable)
                                 .foregroundStyle(Palette.textFaint)
+                                .keyboardShortcut(.cancelAction)
+                                .accessibilityLabel("Cancelar")
                         }
                         .font(.system(size: 12, weight: .bold))
                     } else {
@@ -615,7 +625,7 @@ struct MetricCards: View {
                         .font(.system(size: 11)).foregroundStyle(FinPalette.income.opacity(0.6))
                 } else if let monthsToGoal,
                           let target = FinanceEngine.calendar.date(byAdding: .month, value: monthsToGoal, to: Date()) {
-                    bigNumber(DateFormatter.es("MMM yy").string(from: target).capitalized, color: Palette.text)
+                    bigNumber(DateFormatter.es("MMM yy").string(from: target).sentenceCased, color: Palette.text)
                     Text("en \(monthsToGoal) meses · ahorrando \(money(ahorroMensual))/mes")
                         .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                 } else {

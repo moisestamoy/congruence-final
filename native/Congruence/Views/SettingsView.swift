@@ -51,7 +51,7 @@ struct SettingsView: View {
 
                 section("Cuenta") {
                     if let session = auth.session {
-                        row(session.email, detail: statusText) {
+                        row(session.email, detail: sync.statusLine) {
                             action("Sincronizar ahora") { Task { await sync.refresh() } }
                         }
                         divider
@@ -90,17 +90,6 @@ struct SettingsView: View {
             if UserDefaults.standard.bool(forKey: "debugStartOver") { startingOver = true }
         }
         #endif
-    }
-
-    private var statusText: String {
-        switch sync.status {
-        case .synced(let date):
-            let f = DateFormatter.esShortTime
-            return "Sincronizado · \(f.string(from: date))"
-        case .syncing:        return "Sincronizando…"
-        case .error(let msg): return "Sin sincronizar · \(msg)"
-        case .signedOut:      return "Sin cuenta"
-        }
     }
 
     // MARK: - Piezas

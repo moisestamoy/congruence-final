@@ -86,6 +86,15 @@ struct HabitReminderSheet: View {
     @AppStorage(HabitReminder.minutesKey) private var minutes = HabitReminder.defaultMinutes
     @State private var denied = false
 
+    /// Dónde se da el permiso, según el equipo.
+    private static var deniedText: String {
+        #if os(macOS)
+        "macOS no dio permiso. Se activa en Configuración del Sistema → Notificaciones → Congruence."
+        #else
+        "El iPhone no dio permiso. Se activa en Ajustes → Notificaciones → Congruence."
+        #endif
+    }
+
     private var time: Binding<Date> {
         Binding(
             get: {
@@ -131,7 +140,7 @@ struct HabitReminderSheet: View {
                     .transition(.opacity)
             }
             if denied {
-                Text("macOS no dio permiso. Se activa en Configuración del Sistema → Notificaciones → Congruence.")
+                Text(Self.deniedText)
                     .font(.system(size: 11)).foregroundStyle(Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }

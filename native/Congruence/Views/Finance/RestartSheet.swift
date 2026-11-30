@@ -67,7 +67,7 @@ struct RestartSheet: View {
             }
 
             field("Presupuesto mensual") {
-                DarkField(placeholder: "1500", text: $budgetText)
+                DarkField(placeholder: "1500", text: $budgetText, kind: .amount)
                 if let budget {
                     Text("≈ \(Money.format((budget / Double(FinanceEngine.daysIn(year, month))).rounded(.up), doc: store.document)) por día")
                         .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
@@ -76,7 +76,7 @@ struct RestartSheet: View {
 
             field(mode == .newCycle ? "Saldo inicial (opcional)" : "Saldo con el que empiezas") {
                 DarkField(placeholder: mode == .newCycle ? "Déjalo vacío para no cambiarlo" : "0",
-                          text: $balanceText)
+                          text: $balanceText, kind: .signed)
             }
 
             if mode == .newCycle {
@@ -101,9 +101,11 @@ struct RestartSheet: View {
                 }
                 .buttonStyle(.pressable)
                 .disabled(budget == nil)
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(26)
+        .sheetScroll()
         .sheetWidth(520)
         .background(Palette.base)
         .animation(.smooth(duration: 0.2), value: mode)
@@ -122,12 +124,12 @@ struct RestartSheet: View {
     private var explainer: some View {
         let isCycle = mode == .newCycle
         return VStack(alignment: .leading, spacing: 4) {
-            Text(isCycle ? "Iniciar un nuevo ciclo" : "Eliminar todo el historial")
+            Text(isCycle ? "Iniciar un nuevo ciclo" : "Borrar todo el historial")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(accent)
             Text(isCycle
                  ? "Un presupuesto nuevo desde el mes que elijas, sin tocar los meses anteriores."
-                 : "Borra de forma permanente todos los movimientos, fijos, metas y ajustes. Vuelves a cero. Para reiniciar también los hábitos: tu inicial, abajo a la izquierda, y Empezar de cero.")
+                 : "Borra de forma permanente todos los movimientos, fijos, metas y ajustes. Vuelves a cero. Para reiniciar también los hábitos: Configuración, Empezar de cero.")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -167,7 +169,7 @@ struct RestartSheet: View {
                     .frame(width: 18, height: 18)
                     .overlay {
                         if clearFuture {
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
                         }
                     }
                 VStack(alignment: .leading, spacing: 3) {

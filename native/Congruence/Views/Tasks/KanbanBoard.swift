@@ -371,7 +371,7 @@ private struct KanbanColumn: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
-                    .help("Clic para escribir una tarea acá")
+                    .help("Clic para escribir una tarea aquí")
                     // Cuando una columna se vacía, el texto llega despacio:
                     // un respiro, no un aviso.
                     .transition(.opacity.animation(.easeInOut(duration: 0.9).delay(0.3)))
@@ -384,7 +384,7 @@ private struct KanbanColumn: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
-                    .help("Clic para escribir una tarea acá")
+                    .help("Clic para escribir una tarea aquí")
                 }
             }
         }

@@ -68,7 +68,8 @@ struct FreshStartSheet: View {
 
     var body: some View {
         SheetShell(title: "Empezar de cero", canSave: canApply,
-                   onCancel: { dismiss() }, onSave: { confirming = true }) {
+                   onCancel: { dismiss() }, onSave: { confirming = true },
+                   confirmLabel: "Empezar de cero…") {
             VStack(alignment: .leading, spacing: 22) {
                 block("Desde cuándo cuenta") {
                     HStack(spacing: 8) {
@@ -93,11 +94,11 @@ struct FreshStartSheet: View {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Presupuesto del mes").microLabelStyle(Palette.textFaint, size: 9)
-                                DarkField(placeholder: "1500", text: $budgetText)
+                                DarkField(placeholder: "1500", text: $budgetText, kind: .amount)
                             }
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Saldo con el que empiezas").microLabelStyle(Palette.textFaint, size: 9)
-                                DarkField(placeholder: "0", text: $balanceText)
+                                DarkField(placeholder: "0", text: $balanceText, kind: .signed)
                             }
                         }
                     }

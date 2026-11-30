@@ -114,6 +114,17 @@ struct CongruenceApp: App {
                 }
         }
         .commands {
+            #if os(macOS)
+            // ⌘, donde lo busca cualquiera que use una Mac.
+            CommandGroup(replacing: .appSettings) {
+                Button("Configuración…") {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                        sectionRaw = AppSection.settings.rawValue
+                    }
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+            #endif
             // ⌘1 a ⌘5: cambiar de sección sin buscar la barra con el ratón.
             CommandMenu("Ir a") {
                 ForEach(Array(AppSection.main.enumerated()), id: \.element) { i, section in

@@ -119,8 +119,10 @@ struct Sidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .help("Configuración · \(statusText)")
+        .help("Configuración · \(sync.statusLine)")
         .accessibilityLabel("Configuración")
+        .accessibilityValue(sync.statusLine)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private var statusColor: Color {
@@ -129,17 +131,6 @@ struct Sidebar: View {
         case .syncing:   return Palette.accent
         case .error:     return Palette.negative
         case .signedOut: return Palette.textFaint
-        }
-    }
-
-    private var statusText: String {
-        switch sync.status {
-        case .synced(let date):
-            let f = DateFormatter.esShortTime
-            return "Sincronizado · \(f.string(from: date))"
-        case .syncing:          return "Sincronizando…"
-        case .error(let msg):   return "Sin sincronizar · \(msg)"
-        case .signedOut:        return "Sin cuenta"
         }
     }
 
@@ -166,5 +157,7 @@ struct Sidebar: View {
         }
         .buttonStyle(.pressable)
         .help(section.label)
+        .accessibilityLabel(section.label)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }

@@ -82,7 +82,7 @@ struct MonthStartSheet: View {
     @State private var accounts: [AccountRow] = []
     @State private var budget = ""
     @State private var incomes: [Line] = [Line(name: "Sueldo")]
-    @State private var fixed: [Line] = [Line(name: "Arriendo")]
+    @State private var fixed: [Line] = [Line(name: "Alquiler")]
 
     struct Line: Identifiable {
         let id = UUID()
@@ -136,7 +136,7 @@ struct MonthStartSheet: View {
                                       hint: "Tu sueldo y cualquier ingreso fijo. Se repite solo cada mes.",
                                       lines: $incomes, type: .income)
                     default: linesStep(title: "¿Qué pagas fijo cada mes?",
-                                       hint: "Arriendo, servicios, suscripciones. Aparecen en \"Por pagar\" el día que toca.",
+                                       hint: "Alquiler, servicios, suscripciones. Aparecen en \"Por pagar\" el día que toca.",
                                        lines: $fixed, type: .expense)
                     }
                 }
@@ -172,6 +172,7 @@ struct MonthStartSheet: View {
             .buttonStyle(.pressable)
         }
         .padding(26)
+        .sheetScroll()
         .sheetWidth(520)
         .background(Palette.base)
         .onAppear {
@@ -202,7 +203,7 @@ struct MonthStartSheet: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Palette.textFaint)
             } else {
-                DarkField(placeholder: "Saldo", text: $balance)
+                DarkField(placeholder: "Saldo", text: $balance, kind: .signed)
                 Button("Separar por bancos") {
                     if accounts.isEmpty {
                         accounts = store.document.config.accounts.map {
@@ -227,7 +228,7 @@ struct MonthStartSheet: View {
             Text("Comida, transporte, salidas: lo que no es fijo. Con esto se calcula \"Hoy puedes gastar\".")
                 .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                 .fixedSize(horizontal: false, vertical: true)
-            DarkField(placeholder: "Presupuesto del mes", text: $budget)
+            DarkField(placeholder: "Presupuesto del mes", text: $budget, kind: .amount)
             if let v = number(budget), v > 0 {
                 Text("≈ \(Money.format((v / Double(dias)).rounded(.up), doc: store.document)) por día")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(FinPalette.daily)
@@ -261,10 +262,10 @@ struct MonthStartSheet: View {
             ForEach(lines) { $line in
                 HStack(spacing: 8) {
                     DarkField(placeholder: type == .income ? "Nombre" : "Qué es", text: $line.name)
-                    DarkField(placeholder: "Monto", text: $line.amount, width: 110)
+                    DarkField(placeholder: "Monto", text: $line.amount, width: 110, kind: .amount)
                     HStack(spacing: 4) {
                         Text("día").font(.system(size: 11)).foregroundStyle(Palette.textFaint)
-                        DarkField(placeholder: "1", text: $line.day, width: 52)
+                        DarkField(placeholder: "1", text: $line.day, width: 52, kind: .amount)
                     }
                     if !bankNames.isEmpty {
                         // Por qué banco entra o sale: así el saldo de cada uno

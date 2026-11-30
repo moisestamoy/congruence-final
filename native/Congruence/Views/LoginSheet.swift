@@ -18,7 +18,7 @@ struct LoginSheet: View {
         let raro = t.unicodeScalars.first {
             !($0.isASCII && (CharacterSet.alphanumerics.contains($0) || "@._+-".unicodeScalars.contains($0)))
         }
-        if let raro { return "El mail tiene \"\(raro)\", que un mail no lleva. ¿Querías otra letra?" }
+        if let raro { return "El correo tiene \"\(raro)\", que un correo no lleva. ¿Querías otra letra?" }
         return nil
     }
 
@@ -42,8 +42,8 @@ struct LoginSheet: View {
             .padding(.bottom, 24)
 
             VStack(alignment: .leading, spacing: 9) {
-                Text("Mail").microLabelStyle(Palette.textFaint, size: 9)
-                DarkField(placeholder: "tu@mail.com", text: $email)
+                Text("Correo").microLabelStyle(Palette.textFaint, size: 9)
+                DarkField(placeholder: "tu@correo.com", text: $email, kind: .email)
                     .textContentType(.username)
                 if let emailProblem {
                     Text(emailProblem)
@@ -78,7 +78,7 @@ struct LoginSheet: View {
             // elegir una nueva. Después se entra aquí con esa.
             Group {
                 if resetSent {
-                    Text("Te mandamos un mail a \(email.trimmingCharacters(in: .whitespaces)). Abre el enlace, elige una contraseña nueva y vuelve aquí a entrar con ella.")
+                    Text("Te enviamos un correo a \(email.trimmingCharacters(in: .whitespaces)). Abre el enlace, elige una contraseña nueva y vuelve aquí a entrar con ella.")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.positive)
                         .fixedSize(horizontal: false, vertical: true)
@@ -96,6 +96,7 @@ struct LoginSheet: View {
             HStack(spacing: 10) {
                 Spacer()
                 Button("Cancelar") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                     .buttonStyle(.pressable)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.textMuted)
@@ -116,25 +117,27 @@ struct LoginSheet: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.pressable)
+                .keyboardShortcut(.defaultAction)
                 .disabled(!canSubmit)
             }
         }
         .padding(26)
+        .sheetScroll()
         .sheetWidth(420)
         .background(Palette.base)
     }
 
     private func sendReset() {
         let t = email.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { errorText = "Escribe tu mail arriba primero."; return }
-        guard emailProblem == nil else { errorText = "Corrige el mail primero."; return }
+        guard !t.isEmpty else { errorText = "Escribe tu correo arriba primero."; return }
+        guard emailProblem == nil else { errorText = "Corrige el correo primero."; return }
         errorText = nil
         Task {
             do {
                 try await auth.sendPasswordReset(email: t)
                 withAnimation(.smooth(duration: 0.25)) { resetSent = true }
             } catch {
-                errorText = (error as? LocalizedError)?.errorDescription ?? "No se pudo mandar el mail."
+                errorText = (error as? LocalizedError)?.errorDescription ?? "No se pudo enviar el correo."
             }
         }
     }

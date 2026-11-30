@@ -63,7 +63,7 @@ struct SavingsGoalsSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Registrar aporte").microLabelStyle(Palette.textFaint, size: 9)
                 HStack(spacing: 10) {
-                    DarkField(placeholder: "Monto", text: $amount, width: 130)
+                    DarkField(placeholder: "Monto", text: $amount, width: 130, kind: .amount)
                     DarkField(placeholder: "Nota (opcional)", text: $note)
                     Button("Guardar") { add() }
                         .buttonStyle(.pressable)
@@ -132,8 +132,8 @@ struct SavingsGoalsSheet: View {
 
             if editing == kind {
                 HStack(spacing: 6) {
-                    DarkField(placeholder: "Meta", text: $goalDraft, width: 110)
-                    Button("OK") {
+                    DarkField(placeholder: "Meta", text: $goalDraft, width: 110, kind: .amount)
+                    Button("Listo") {
                         if let v = Double(goalDraft.replacingOccurrences(of: ",", with: ".")), v >= 0 {
                             store.setSavingsGoal(kind, v)
                         }
@@ -258,9 +258,9 @@ struct CategoryBudgetsPanel: View {
                 Text(money(spent)).font(.system(size: 12, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(Palette.text)
                 if editing == name {
-                    DarkField(placeholder: "Límite", text: $draft, width: 90)
+                    DarkField(placeholder: "Límite", text: $draft, width: 90, kind: .amount)
                         .onSubmit { commit(name) }
-                    Button("OK") { commit(name) }
+                    Button("Listo") { commit(name) }
                         .buttonStyle(.pressable)
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Palette.accent)

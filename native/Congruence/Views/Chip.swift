@@ -39,6 +39,11 @@ struct DarkField: View {
     let placeholder: String
     @Binding var text: String
     var width: CGFloat?
+    /// Qué se escribe aquí. En el iPhone decide el teclado; en la Mac no
+    /// cambia nada.
+    var kind: Kind = .text
+
+    enum Kind { case text, email, amount, signed }
 
     var body: some View {
         // El placeholder va bien apagado: si se parece a texto escrito, parece
@@ -56,6 +61,7 @@ struct DarkField: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Palette.text)
+                .fieldKind(kind)
         }
             .padding(.horizontal, 12)
             .frame(width: width, height: 38)
@@ -64,5 +70,30 @@ struct DarkField: View {
             .overlay(
                 RoundedRectangle(cornerRadius: Radius.control).stroke(Palette.hairlineFaint, lineWidth: 1)
             )
+    }
+}
+
+extension View {
+    /// El teclado que le corresponde al campo. Un correo en mayúscula o con
+    /// autocorrector no entra; un monto se escribe con números.
+    @ViewBuilder
+    func fieldKind(_ kind: DarkField.Kind) -> some View {
+        #if os(iOS)
+        switch kind {
+        case .text:
+            self
+        case .email:
+            self.keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        case .amount:
+            self.keyboardType(.decimalPad)
+        case .signed:
+            // Un saldo puede ser negativo, y el teclado decimal no trae el menos.
+            self.keyboardType(.numbersAndPunctuation)
+        }
+        #else
+        self
+        #endif
     }
 }

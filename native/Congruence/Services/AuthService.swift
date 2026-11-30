@@ -18,8 +18,8 @@ enum AuthError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidCredentials: return "Mail o contraseña incorrectos."
-        case .emailNotConfirmed:  return "Tienes que confirmar tu mail primero."
+        case .invalidCredentials: return "Correo o contraseña incorrectos."
+        case .emailNotConfirmed:  return "Tienes que confirmar tu correo primero."
         case .sessionExpired:     return "La sesión venció. Vuelve a entrar."
         case .server(let m):      return m
         case .network:            return "Sin conexión con Supabase."
@@ -70,7 +70,7 @@ final class AuthService {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 429 { throw AuthError.server("Ya se mandó uno hace poco. Espera un minuto y vuelve a intentar.") }
-        guard (200..<300).contains(status) else { throw AuthError.server("No se pudo mandar el mail (error \(status)).") }
+        guard (200..<300).contains(status) else { throw AuthError.server("No se pudo enviar el correo (error \(status)).") }
     }
 
     func signOut() {

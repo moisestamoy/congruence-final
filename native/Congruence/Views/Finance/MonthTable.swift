@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// La planilla de un mes (MonthSpreadsheet.tsx). Tocar ENTRADAS o SALIDAS abre
-/// el detalle del día; DIARIO se edita en el lugar.
+/// el detalle del día; DIARIO no se edita: sólo se puede poner en 0 el día que
+/// no gastaste, y deshacerlo.
 struct MonthTable: View {
     let month: MonthProjection
     let doc: FinancesDocument

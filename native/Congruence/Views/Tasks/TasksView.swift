@@ -273,6 +273,8 @@ struct TasksView: View {
                 }
                 .buttonStyle(.pressable)
                 .help(store.document.soundEnabled ? "Silenciar" : "Activar sonido")
+                .accessibilityLabel("Sonidos")
+                .accessibilityValue(store.document.soundEnabled ? "Activados" : "Silenciados")
             }
         }
         .frame(maxWidth: 672, alignment: .leading)

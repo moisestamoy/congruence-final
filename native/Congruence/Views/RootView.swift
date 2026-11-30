@@ -106,6 +106,10 @@ struct RootView: View {
         .transition(.asymmetric(
             insertion: .opacity.combined(with: .offset(x: -16)),
             removal: .opacity))
+        // Sólo ocupa lugar si hay algo que avisar.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            DataNotice(onLogin: { isLoggingIn = true })
+        }
     }
 
     /// El color de tu día, muy tenue, arriba de todo. Gris al empezar, en el
@@ -156,28 +160,3 @@ enum PhoneWindow {
     }
 }
 #endif
-
-/// Las secciones que todavía viven sólo en la web. Mejor decirlo que dejar un
-/// botón que no hace nada.
-struct NotBuiltYet: View {
-    let section: AppSection
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: section.symbol)
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(Palette.textFaint)
-            Text(section.label)
-                .font(.system(size: 15, weight: .bold))
-                .tracking(1.4)
-                .textCase(.uppercase)
-                .foregroundStyle(Palette.textMuted)
-            Text("Todavía no está en la app nativa.\nPor ahora vive en la versión web.")
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.textFaint)
-                .multilineTextAlignment(.center)
-                .lineSpacing(4)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}

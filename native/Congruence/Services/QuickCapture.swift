@@ -273,8 +273,8 @@ private struct QuickCaptureView: View {
         .padding(.horizontal, 22)
         .padding(.vertical, 20)
         .frame(width: 580, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.hairline, lineWidth: 1))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.hairline, lineWidth: 1))
         .onExitCommand(perform: onCancel)
         .animation(.smooth(duration: 0.2), value: expense)
         .background {

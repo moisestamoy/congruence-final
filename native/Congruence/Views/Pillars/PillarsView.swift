@@ -179,7 +179,7 @@ struct PillarsView: View {
                 }
             }
 
-            Text("Acá no se marca nada: cada pilar muestra cómo van sus hábitos. Se marcan en Hábitos.")
+            Text("Aquí no se marca nada: cada pilar muestra cómo van sus hábitos. Se marcan en Hábitos.")
                 .font(.system(size: 10))
                 .foregroundStyle(Palette.textFaint)
                 .padding(.top, 12)

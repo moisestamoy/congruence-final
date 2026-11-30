@@ -70,6 +70,16 @@ struct DiaryView: View {
             Button("") { write() }
                 .keyboardShortcut("n", modifiers: .command)
                 .opacity(0)
+            Button("") { withAnimation { diaryDay = HabitDay.current() } }
+                .keyboardShortcut("t", modifiers: .command)
+                .opacity(0)
+            // Con ⌥ además de ⌘: ⌘← y ⌘→ solos mueven el cursor al escribir.
+            Button("") { step(-1) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .opacity(0)
+            Button("") { if !isToday { step(1) } }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .opacity(0)
         }
     }
 
@@ -222,12 +232,16 @@ struct DiaryView: View {
         return DateFormatter.es("EEEE d 'de' MMMM").string(from: diaryDay).sentenceCased
     }
 
+    private func step(_ offset: Int) {
+        flipForward = offset > 0
+        withAnimation(.smooth(duration: 0.45)) {
+            diaryDay = HabitDay.adding(offset, to: diaryDay)
+        }
+    }
+
     private func dayStep(_ offset: Int, _ symbol: String) -> some View {
         Button {
-            flipForward = offset > 0
-            withAnimation(.smooth(duration: 0.45)) {
-                diaryDay = HabitDay.adding(offset, to: diaryDay)
-            }
+            step(offset)
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .bold))
@@ -238,8 +252,8 @@ struct DiaryView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+        .accessibilityLabel(offset < 0 ? "Día anterior" : "Día siguiente")
     }
-
 
     private func empty(_ text: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {

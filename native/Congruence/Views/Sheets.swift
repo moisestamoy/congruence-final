@@ -6,6 +6,13 @@ private let habitColors = [
     // Segunda fila: los mismos tonos del resto de la app, para no repetir color entre hábitos.
     "#fb923c", "#a3e635", "#22d3ee", "#818cf8", "#e879f9", "#f87171", "#e5e7eb"
 ]
+/// Cómo se llama cada color, para quien no lo ve.
+private let habitColorNames: [String: String] = [
+    "#fbbf24": "Ámbar", "#34d399": "Verde", "#60a5fa": "Azul", "#f472b6": "Rosa",
+    "#a78bfa": "Violeta", "#fb7185": "Coral", "#2dd4bf": "Turquesa",
+    "#fb923c": "Naranja", "#a3e635": "Lima", "#22d3ee": "Cian", "#818cf8": "Índigo",
+    "#e879f9": "Fucsia", "#f87171": "Rojo", "#e5e7eb": "Gris claro"
+]
 private let habitIcons = ["💪", "⭐", "📚", "🥑", "🧠", "🌱", "🎸", "🏃", "💧", "🧘"]
 
 /// Crear y editar usan la misma hoja: si `existing` viene, se precarga y se
@@ -137,7 +144,7 @@ struct HabitEditorSheet: View {
                                     .contentShape(Circle())
                             }
                             .buttonStyle(.pressable)
-                            .accessibilityLabel("Color")
+                            .accessibilityLabel(habitColorNames[option] ?? "Color")
                             .accessibilityAddTraits(color == option ? .isSelected : [])
                         }
                     }
@@ -176,7 +183,7 @@ struct HabitEditorSheet: View {
                             }
                         }
                         if pillar != nil {
-                            Text("Es tu acción diaria por ese pilar. Se marca acá, en Hábitos; en Pilares sólo se ve cómo va.")
+                            Text("Es tu acción diaria por ese pilar. Se marca aquí, en Hábitos; en Pilares sólo se ve cómo va.")
                                 .font(.system(size: 10))
                                 .foregroundStyle(Palette.textFaint)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -245,7 +252,7 @@ struct HabitEditorSheet: View {
                 if isNumeric {
                     HStack(alignment: .bottom, spacing: 12) {
                         section("Meta") {
-                            DarkField(placeholder: "30", text: $goalText, width: 80)
+                            DarkField(placeholder: "30", text: $goalText, width: 80, kind: .amount)
                         }
                         section("Unidad") {
                             DarkField(placeholder: "min", text: $unit, width: 110)
@@ -326,6 +333,9 @@ struct SheetShell<Content: View>: View {
     let onCancel: () -> Void
     let onSave: () -> Void
     var onDelete: (() -> Void)? = nil
+    /// Lo que dice el botón que confirma. "Guardar" casi siempre; una hoja
+    /// que borra o reinicia dice lo que hace.
+    var confirmLabel: String = "Guardar"
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -352,7 +362,7 @@ struct SheetShell<Content: View>: View {
                         .font(.system(size: 16))
                         .foregroundStyle(Palette.textMuted)
                     Spacer()
-                    Button("Guardar", action: onSave)
+                    Button(confirmLabel, action: onSave)
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(canSave ? Palette.accent : Palette.textFaint)
                         .disabled(!canSave)
@@ -419,6 +429,7 @@ struct SheetShell<Content: View>: View {
                 Spacer()
 
                 Button("Cancelar", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
                     .buttonStyle(.pressable)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.textMuted)
@@ -426,7 +437,8 @@ struct SheetShell<Content: View>: View {
                     .frame(height: 34)
                     .contentShape(Rectangle())
 
-                Button("Guardar", action: onSave)
+                Button(confirmLabel, action: onSave)
+                    .keyboardShortcut(.defaultAction)
                     .buttonStyle(.pressable)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(canSave ? Palette.onAccent : Palette.textFaint)

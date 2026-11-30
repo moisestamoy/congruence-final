@@ -236,6 +236,7 @@ struct TransactionSheet: View {
             field("Monto (\(Money.symbol(for: store.document.config.currency)))") {
                 TextField("", text: $amountText, prompt: Text("0,00"))
                     .textFieldStyle(.plain)
+                    .fieldKind(.amount)
                     .font(.system(size: 26, weight: .bold, design: .monospaced))
                     .foregroundStyle(Palette.text)
                     .padding(.horizontal, 14)
@@ -288,7 +289,7 @@ struct TransactionSheet: View {
 
             HStack(spacing: 10) {
                 if editing != nil {
-                    Button("Eliminar") { confirmingDelete = true }
+                    Button("Borrar") { confirmingDelete = true }
                         .buttonStyle(.pressable)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Palette.negative)
@@ -317,11 +318,12 @@ struct TransactionSheet: View {
             }
         }
         .padding(26)
+        .sheetScroll()
         .sheetWidth(480)
         .background(Palette.base)
         .animation(.smooth(duration: 0.2), value: type)
-        .confirmationDialog("¿Eliminar este registro?", isPresented: $confirmingDelete) {
-            Button("Eliminar", role: .destructive) {
+        .confirmationDialog("¿Borrar este registro?", isPresented: $confirmingDelete) {
+            Button("Borrar", role: .destructive) {
                 if let editing { store.delete(editing) }
                 dismiss()
             }
@@ -434,7 +436,7 @@ struct BudgetSheet: View {
                 Text("Para comida, salidas y gastos del día a día, desde \(FinDate.monthTitle(year, month)) en adelante.")
                     .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
             }
-            DarkField(placeholder: MonthTable.plain(currentBudget), text: $text)
+            DarkField(placeholder: MonthTable.plain(currentBudget), text: $text, kind: .amount)
             if let value, value > 0 {
                 let days = FinanceEngine.daysIn(year, month)
                 Text("≈ \(Money.format((value / Double(days)).rounded(.up), doc: store.document)) por día")
@@ -450,6 +452,7 @@ struct BudgetSheet: View {
                     .buttonStyle(.pressable)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.textMuted)
+                    .keyboardShortcut(.cancelAction)
                 Button("Guardar") {
                     if let value, value >= 0 { store.setMonthlyBudget(value, year: year, month: month) }
                     dismiss()
@@ -465,6 +468,7 @@ struct BudgetSheet: View {
             }
         }
         .padding(26)
+        .sheetScroll()
         .sheetWidth(420)
         .background(Palette.base)
         .onAppear { text = MonthTable.plain(currentBudget) }

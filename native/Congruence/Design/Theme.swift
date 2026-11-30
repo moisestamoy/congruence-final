@@ -84,8 +84,9 @@ enum Palette {
     // una papilla gris sin profundidad.
     static let base = Color(light: Color(hex: "#fafbfd"), dark: Color(hex: "#0a0a0a"))
 
-    /// Fondo sólido: hojas modales y la barra lateral. Son ventanas o chrome,
-    /// no contenido dentro del lienzo.
+    /// Fondo sólido: la barra lateral y las hojas de metas y alertas. Son
+    /// ventanas o chrome, no contenido dentro del lienzo. El resto de las
+    /// hojas usa `base`.
     static let surface = Color(light: .white, dark: Color(hex: "#050505"))
 
     /// La barra lateral. En claro deja pasar el cielo: una franja blanca

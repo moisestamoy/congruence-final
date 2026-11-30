@@ -284,10 +284,10 @@ struct StatsView: View {
                             .overlay { if reciente { RecordTrace() } }
                     }
                     if let s = e.solidity {
-                        insight("Más sólido", s.solid.title.capitalized,
+                        insight("Más sólido", s.solid.title.unshouted,
                                 "el que menos días seguidos falla")
                         if s.unstable.id != s.solid.id {
-                            insight("Más inconsistente", s.unstable.title.capitalized,
+                            insight("Más inconsistente", s.unstable.title.unshouted,
                                     "el de la racha de fallos más larga")
                         }
                     }
@@ -354,7 +354,7 @@ struct StatsView: View {
         if let hab = p.mostPaused {
             card {
                 Text("Pausas").microLabelStyle(Palette.textFaint, size: 9)
-                Text("\(hab.icon ?? "") \(hab.title.capitalized)")
+                Text("\(hab.icon ?? "") \(hab.title.unshouted)")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Palette.text)
                 Text("el que más pausas tuvo (\(hab.count))")

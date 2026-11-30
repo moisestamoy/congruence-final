@@ -46,6 +46,22 @@ final class SyncService {
     }
 
     private(set) var status: Status
+    /// Cuántas sincronizaciones seguidas fallaron, y cuándo salió bien la
+    /// última. Un fallo suelto no es noticia; varios seguidos sí.
+    private(set) var failureStreak = 0
+    private(set) var lastSuccess: Date?
+
+    private func markSynced() {
+        let ahora = Date()
+        failureStreak = 0
+        lastSuccess = ahora
+        status = .synced(ahora)
+    }
+
+    private func markFailed(_ error: Error) {
+        failureStreak += 1
+        status = .error(Self.describe(error))
+    }
 
     private let habits: HabitStore
     private let finances: FinanceStore
@@ -280,7 +296,7 @@ final class SyncService {
             }
             guard limpia else {
                 // No se consiguió una lectura limpia: no se toca nada.
-                status = .synced(Date())
+                markSynced()
                 return
             }
             guard let row = leida else {
@@ -326,10 +342,10 @@ final class SyncService {
             if habitsPending || financesPending || tasksPending || pillarsPending {
                 await push()
             } else {
-                status = .synced(Date())
+                markSynced()
             }
         } catch {
-            status = .error(Self.describe(error))
+            markFailed(error)
         }
     }
 
@@ -448,7 +464,7 @@ final class SyncService {
         let sendTasks = tasksPending && !tasks.isUntrusted
         let sendPillars = pillarsPending && !pillars.isUntrusted
         guard sendHabits || sendFinances || sendTasks || sendPillars else {
-            status = .synced(Date())
+            markSynced()
             return
         }
         let habitsBefore = habits.document
@@ -553,10 +569,10 @@ final class SyncService {
                 }
                 financesLocalEditAt = stamp.timeIntervalSince1970 * 1000
             }
-            status = .synced(Date())
+            markSynced()
             if habitsPending || financesPending || tasksPending || pillarsPending { schedulePush() }
         } catch {
-            status = .error(Self.describe(error))
+            markFailed(error)
         }
     }
 
@@ -714,7 +730,7 @@ final class SyncService {
         var errorDescription: String? {
             switch self {
             case .nothingUpdated: return "La nube no aceptó el cambio."
-            case .http(let code, _): return "Error \(code) de Supabase."
+            case .http(let code, _): return "El servidor respondió con un error (\(code))."
             }
         }
     }
@@ -747,5 +763,32 @@ final class SyncService {
 
     private static func describe(_ error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? "No se pudo sincronizar."
+    }
+}
+
+extension SyncService {
+    /// Varios fallos seguidos: ya no es un tropiezo de red, hay cambios que
+    /// no están llegando a la nube.
+    var needsAttention: Bool {
+        if case .error = status { return failureStreak >= 3 }
+        return false
+    }
+
+    /// El estado en una línea, igual en la barra y en Configuración.
+    var statusLine: String {
+        switch status {
+        case .synced(let date):
+            return "Sincronizado · \(DateFormatter.esShortTime.string(from: date))"
+        case .syncing:
+            return "Sincronizando…"
+        case .error(let msg):
+            guard needsAttention else { return "Sin sincronizar · \(msg)" }
+            if let lastSuccess {
+                return "Sin sincronizar desde las \(DateFormatter.esShortTime.string(from: lastSuccess)) · \(msg)"
+            }
+            return "Sin sincronizar tras \(failureStreak) intentos · \(msg)"
+        case .signedOut:
+            return "Sin cuenta"
+        }
     }
 }

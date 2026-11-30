@@ -80,11 +80,11 @@ struct HabitRow: View {
         .background {
             if plain {
                 // Cada hábito su tarjeta, como las entradas del diario de Bevel.
-                RoundedRectangle(cornerRadius: 20)
+                RoundedRectangle(cornerRadius: Radius.panel)
                     .fill(Palette.panel)
                     .overlay {
                         if isDone {
-                            RoundedRectangle(cornerRadius: 20)
+                            RoundedRectangle(cornerRadius: Radius.panel)
                                 .fill(LinearGradient(colors: [tint.opacity(0.14), tint.opacity(0.02)],
                                                      startPoint: .leading, endPoint: .trailing))
                         }
@@ -121,6 +121,12 @@ struct HabitRow: View {
         .hoverHighlight(Radius.row)
         .contentShape(RoundedRectangle(cornerRadius: Radius.row))
         .onTapGesture { if !isPaused { onToggle() } }
+        // Para VoiceOver la fila es un botón con su estado, no texto suelto.
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(habit.title.unshouted)
+        .accessibilityValue(accessibilityState)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if !isPaused { onToggle() } }
         .contextMenu {
             Button("Editar…", action: onEdit)
             Divider()
@@ -158,6 +164,18 @@ struct HabitRow: View {
     private var statusColor: Color {
         if isPaused { return Palette.textFaint }
         return isDone ? tint : Palette.textMuted
+    }
+
+    private var accessibilityState: String {
+        if isPaused { return pauseLabel }
+        if habit.type == .numeric {
+            let unidad = habit.unit.map { " \($0)" } ?? ""
+            return "\(Int(log?.value ?? 0)) de \(Int(habit.goal))\(unidad)"
+        }
+        if let target = habit.weeklyTarget {
+            return "\(isDone ? "Hecho hoy" : "Pendiente hoy"), \(min(weekCount, target)) de \(target) esta semana"
+        }
+        return isDone ? "Hecho" : "Pendiente"
     }
 
     private var pauseLabel: String {
@@ -272,6 +290,7 @@ struct HabitRow: View {
                 .background(Palette.fill(0.04), in: RoundedRectangle(cornerRadius: Radius.inner))
         }
         .buttonStyle(.pressable)
+        .accessibilityLabel(symbol == "minus" ? "Restar" : "Sumar")
     }
 }
 
