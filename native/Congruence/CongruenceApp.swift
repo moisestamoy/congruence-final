@@ -78,7 +78,7 @@ struct CongruenceApp: App {
                 }
         }
         .commands {
-            // ⌘1 a ⌘4: cambiar de sección sin buscar la barra con el ratón.
+            // ⌘1 a ⌘5: cambiar de sección sin buscar la barra con el ratón.
             CommandMenu("Ir a") {
                 ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, section in
                     Button(section.label) {

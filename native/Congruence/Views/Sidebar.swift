@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case habits, finances, tasks, stats
+    case habits, finances, tasks, diary, stats
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .habits:   return "square.grid.2x2"
         case .finances: return "wallet.bifold"
         case .tasks:    return "checkmark.square"
+        case .diary:    return "book.closed"
         case .stats:    return "chart.pie"
         }
     }
@@ -19,6 +20,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .habits:   return "Hábitos"
         case .finances: return "Finanzas"
         case .tasks:    return "Tareas"
+        case .diary:    return "Diario"
         case .stats:    return "Estadísticas"
         }
     }

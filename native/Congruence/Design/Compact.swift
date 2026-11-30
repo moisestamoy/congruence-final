@@ -246,6 +246,7 @@ struct PhoneTabBar: View {
         case .habits:   return "Nuevo hábito"
         case .finances: return "Nuevo movimiento"
         case .tasks:    return "Nueva tarea"
+        case .diary:    return "Escribir en el diario"
         case .stats:    return ""
         }
     }
