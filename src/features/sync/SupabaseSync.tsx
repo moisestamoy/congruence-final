@@ -17,6 +17,10 @@ const LOCAL_EDIT_KEY = 'finance_local_edit_at';
 const PENDING_DELETES_KEY = 'finance_pending_deletes';
 // Highest `_forceAdoptAt` marker this device has already force-adopted from the cloud.
 const FORCE_APPLIED_KEY = 'finance_force_applied';
+// La web quedó de solo lectura (30-11-2026): la app nativa es la que escribe.
+// Antes la web subía la fila entera con su copia local y podía pisar tareas y
+// pilares más nuevos. Con esto solo baja de la nube y nunca sube nada.
+const READ_ONLY = true;
 
 function loadPendingDeletes(): Set<string> {
     try {
@@ -61,7 +65,7 @@ export function SupabaseSync() {
     }, [financeState.realExpenses]);
 
     const saveToCloud = useCallback(async () => {
-        if (!user) return;
+        if (!user || READ_ONLY) return;
         isSavingRef.current = true;
         hasPendingChangesRef.current = false;
         setStatus('saving');
@@ -155,7 +159,7 @@ export function SupabaseSync() {
                 const lastForceApplied = Number(localStorage.getItem(FORCE_APPLIED_KEY) || '0');
                 const mustForce = remoteForceAt > lastForceApplied;
 
-                const doForce = force || mustForce;
+                const doForce = READ_ONLY || force || mustForce;
                 // Local is "ahead" if it has unsynced edits newer than the cloud copy.
                 // A forced pull overrides this and adopts the cloud copy unconditionally.
                 const localAhead = !doForce && (hasPendingChangesRef.current || localEditAt > remoteUpdatedAt);
@@ -235,7 +239,7 @@ export function SupabaseSync() {
                 }
                 setStatus('synced');
             } else {
-                await supabase.from('user_data').insert({ id: user.id });
+                if (!READ_ONLY) await supabase.from('user_data').insert({ id: user.id });
                 setStatus('synced');
             }
             initialLoadDoneRef.current = true;
@@ -269,6 +273,7 @@ export function SupabaseSync() {
     useEffect(() => {
         if (!user) return;
         if (!initialLoadDoneRef.current) return;
+        if (READ_ONLY) return;
         hasPendingChangesRef.current = true;
         // Stamp this edit so a reload/focus before the cloud save still wins (LWW).
         try { localStorage.setItem(LOCAL_EDIT_KEY, String(Date.now())); } catch { /* ignore */ }
@@ -312,7 +317,7 @@ export function SupabaseSync() {
             {status === 'synced' && (
                 <>
                     <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_5px_#10b981]" />
-                    <span className="text-neutral-400">Synced</span>
+                    <span className="text-neutral-400">{READ_ONLY ? 'Solo lectura · edita en la app' : 'Synced'}</span>
                 </>
             )}
             {status === 'error' && (
