@@ -34,6 +34,8 @@ struct CongruenceApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // Antes de los .environment: así recibe los stores.
+                .background(WidgetSync())
                 .environment(store)
                 .environment(finances)
                 .environment(tasks)
@@ -53,6 +55,9 @@ struct CongruenceApp: App {
                 }
                 #endif
                 .background(AppBackground())
+                // Un widget abre la app en su sección, en la ventana que ya está.
+                .onOpenURL { WidgetBridge.open($0) }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .task {
                     #if os(macOS)
                     // ⌘⇧Espacio desde cualquier app: una línea al diario de hoy.

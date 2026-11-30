@@ -29,6 +29,8 @@ struct TasksView: View {
     @Environment(\.isCompact) private var isCompact
 
     @State private var tab: Tab = .tareas
+    /// Un widget pidió abrir una pestaña ("semana", "mes").
+    @AppStorage("tasks.pendingTab") private var pendingTab = ""
     @State private var filterGroupId: String?
     @State private var onlyPriority = false
     @State private var showingDoneToday = false
@@ -199,6 +201,11 @@ struct TasksView: View {
             withAnimation(.smooth(duration: 0.2)) { composing = nil }
         })
         .onChange(of: tab) { selection.clear() }
+        .onChange(of: pendingTab, initial: true) { _, pedida in
+            guard !pedida.isEmpty else { return }
+            if let t = Tab(rawValue: pedida) { tab = t }
+            pendingTab = ""
+        }
         .onChange(of: layoutRaw) { selection.clear() }
         .sheet(item: $editing) { task in
             TaskEditorSheet(task: task)
