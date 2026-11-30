@@ -33,6 +33,8 @@ struct MonthProjection: Identifiable {
     let year: Int
     let month: Int          // 1...12
     let days: [DayProjection]
+    /// Un mes anterior al inicio del ciclo: se muestra, pero no cuenta nada.
+    var beforeStart = false
     var id: String { String(format: "%04d-%02d", year, month) }
 }
 
@@ -63,8 +65,19 @@ enum FinanceEngine {
 
     static func month(year: Int, month: Int, doc: FinancesDocument,
                       events: [FinancialEvent], overrides: [DailyOverride],
-                      realExpenses: [DailyRealExpense], startBalance: Double) -> MonthProjection {
+                      realExpenses: [DailyRealExpense], startBalance: Double,
+                      beforeStart: Bool = false) -> MonthProjection {
         let daysInMonth = daysIn(year, month)
+        // Antes del inicio no se cobra presupuesto ni corren los fijos: el
+        // saldo se queda en el de partida hasta que el ciclo empiece.
+        if beforeStart {
+            let dias = (1...daysInMonth).map { d in
+                DayProjection(date: key(year, month, d), income: 0, fixedExpense: 0,
+                              plannedExpense: 0, realExpense: 0, totalExpense: 0,
+                              balance: startBalance, status: .solid)
+            }
+            return MonthProjection(year: year, month: month, days: dias, beforeStart: true)
+        }
         let targetYM = String(format: "%04d-%02d", year, month)
         let config = doc.config
 
@@ -223,7 +236,8 @@ enum FinanceEngine {
         let overrides = doc.overrides
         let real = doc.realExpenses
 
-        var (y, m) = walkStart(for: doc, today: today)
+        let inicio = walkStart(for: doc, today: today)
+        var (y, m) = inicio
         var balance = doc.config.initialBalance
         while (y, m) < (fromYear, fromMonth) {
             let p = month(year: y, month: m, doc: doc, events: events, overrides: overrides,
@@ -236,7 +250,8 @@ enum FinanceEngine {
         (y, m) = (fromYear, fromMonth)
         for _ in 0..<horizon {
             let p = month(year: y, month: m, doc: doc, events: events, overrides: overrides,
-                          realExpenses: real, startBalance: balance)
+                          realExpenses: real, startBalance: balance,
+                          beforeStart: (y, m) < inicio)
             out.append(p)
             balance = p.days.last?.balance ?? balance
             (y, m) = next(y, m)
@@ -246,6 +261,13 @@ enum FinanceEngine {
 
     static func next(_ y: Int, _ m: Int) -> (Int, Int) { m == 12 ? (y + 1, 1) : (y, m + 1) }
     static func previous(_ y: Int, _ m: Int) -> (Int, Int) { m == 1 ? (y - 1, 12) : (y, m - 1) }
+
+    /// El mes en que empieza a contar, si todavía no llegó.
+    static func pendingStart(doc: FinancesDocument, now: Date = Date()) -> (year: Int, month: Int)? {
+        let c = calendar.dateComponents([.year, .month], from: now)
+        let inicio = walkStart(for: doc, today: now)
+        return (c.year!, c.month!) < inicio ? inicio : nil
+    }
 
     /// La proyección de hoy, sea cual sea el mes que estés mirando.
     static func today(doc: FinancesDocument, now: Date = Date()) -> DayProjection? {
@@ -304,7 +326,8 @@ enum FinanceEngine {
     static func allowance(doc: FinancesDocument, now: Date = Date()) -> Allowance? {
         let c = calendar.dateComponents([.year, .month, .day], from: now)
         guard let y = c.year, let m = c.month, let d = c.day,
-              let mes = months(from: y, m, horizon: 1, doc: doc, today: now).first
+              let mes = months(from: y, m, horizon: 1, doc: doc, today: now).first,
+              !mes.beforeStart
         else { return nil }
         let ym = String(format: "%04d-%02d", y, m)
         var presupuesto = doc.config.monthlyFixedBudget

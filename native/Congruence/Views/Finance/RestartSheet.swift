@@ -20,9 +20,11 @@ struct RestartSheet: View {
     private static let rose = FinPalette.expense
 
     init(budget: Double) {
-        let c = FinanceEngine.calendar.dateComponents([.year, .month], from: Date())
-        _year = State(initialValue: c.year!)
-        _month = State(initialValue: c.month!)
+        // A fin de mes lo que se reinicia es el mes que viene, no el que
+        // se acaba.
+        let t = MonthStart.target()
+        _year = State(initialValue: t.year)
+        _month = State(initialValue: t.month)
         _budgetText = State(initialValue: MonthTable.plain(budget))
     }
 
@@ -57,7 +59,12 @@ struct RestartSheet: View {
 
             explainer
 
-            field("Desde qué mes") { monthPicker }
+            field("Desde qué mes") {
+                monthPicker
+                Text("Empieza a contar el 1 de \(FinDate.monthTitle(year, month).lowercased())")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
+            }
 
             field("Presupuesto mensual") {
                 DarkField(placeholder: "1500", text: $budgetText)
@@ -120,7 +127,7 @@ struct RestartSheet: View {
                 .foregroundStyle(accent)
             Text(isCycle
                  ? "Un presupuesto nuevo desde el mes que elijas, sin tocar los meses anteriores."
-                 : "Borra de forma permanente todos los movimientos, fijos, metas y ajustes. Vuelves a cero.")
+                 : "Borra de forma permanente todos los movimientos, fijos, metas y ajustes. Vuelves a cero. Para reiniciar también los hábitos: tu inicial, abajo a la izquierda, y Empezar de cero.")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +149,9 @@ struct RestartSheet: View {
                 }
             }
             HStack(spacing: 6) {
-                ForEach((thisYear - 2)...(thisYear + 2), id: \.self) { y in
+                // Sólo este año y el que viene: con cinco años en fila era
+                // fácil tocar el de al lado y empezar el ciclo un año tarde.
+                ForEach(thisYear...(thisYear + 1), id: \.self) { y in
                     Chip(label: String(y), isSelected: year == y, tint: accent, fillsWidth: true) { year = y }
                 }
             }

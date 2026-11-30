@@ -857,6 +857,24 @@ struct AllowanceStrip: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Radius.card).fill(Palette.panel))
             .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.hairlineFaint, lineWidth: 1))
+        } else if let inicio = FinanceEngine.pendingStart(doc: doc) {
+            // Todavía no empezó el ciclo: nada se cuenta hasta ese día.
+            HStack(spacing: 10) {
+                Image(systemName: "flag.checkered")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(FinPalette.income)
+                Text("Empiezas a contar el 1 de \(FinDate.monthTitle(inicio.year, inicio.month).lowercased())")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                Spacer(minLength: 8)
+                Text("Hasta entonces no se descuenta nada")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textFaint)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Radius.card).fill(Palette.panel))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.hairlineFaint, lineWidth: 1))
         }
     }
 

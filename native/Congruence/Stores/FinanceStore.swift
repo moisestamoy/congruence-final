@@ -308,6 +308,9 @@ final class FinanceStore {
         cambios[ym] = budget
         config.budgetChanges = cambios
         if !hayHistoria {
+            // Sin historia no hay otro presupuesto que respetar: lo que
+            // hubiera de un inicio anterior (o mal fechado) se va.
+            config.budgetChanges = [ym: budget]
             config.cycleStartYearMonth = ym
             config.monthlyFixedBudget = budget
             if let balance { config.initialBalance = balance }

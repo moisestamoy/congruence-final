@@ -58,6 +58,8 @@ struct Sidebar: View {
     @Environment(SyncService.self) private var sync
     @AppStorage("translucency") private var translucencyRaw = Translucency.medium.rawValue
     @Namespace private var nav
+    @State private var startingOver = false
+    @Environment(FinanceStore.self) private var finances
 
     private var translucency: Translucency {
         Translucency(rawValue: translucencyRaw) ?? .medium
@@ -90,6 +92,15 @@ struct Sidebar: View {
         }
         .frame(width: 72)
         .frame(maxHeight: .infinity)
+        .sheet(isPresented: $startingOver) {
+            FreshStartSheet(budget: finances.document.config.monthlyFixedBudget)
+        }
+        #if DEBUG
+        // open Congruence.app --args -debugStartOver YES
+        .onAppear {
+            if UserDefaults.standard.bool(forKey: "debugStartOver") { startingOver = true }
+        }
+        #endif
         .background(Palette.sidebar)
         .overlay(alignment: .trailing) {
             Rectangle()
@@ -152,6 +163,8 @@ struct Sidebar: View {
                 Text(statusText)
                 Divider()
                 Button("Sincronizar ahora") { Task { await sync.refresh() } }
+                Button("Empezar de cero…") { startingOver = true }
+                Divider()
                 Button("Cerrar sesión", role: .destructive) { sync.signOut() }
             } label: {
                 ZStack(alignment: .bottomTrailing) {

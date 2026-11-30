@@ -130,6 +130,17 @@ final class HabitStore {
         commit()
     }
 
+    /// Empezar de cero: se borran las marcas de todos los días y, si se pide,
+    /// también los hábitos. Quien llama guarda antes una copia.
+    func startOver(removingHabits: Bool) {
+        if removingHabits {
+            document.habits = []
+        } else {
+            for i in document.habits.indices { document.habits[i].logs = [:] }
+        }
+        commit()
+    }
+
     func remove(_ habitId: String) {
         document.habits.removeAll { $0.id == habitId }
         commit()

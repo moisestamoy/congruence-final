@@ -104,6 +104,14 @@ struct FinancesView: View {
         .sheet(isPresented: $restarting) {
             RestartSheet(budget: doc.config.monthlyFixedBudget)
         }
+        // Si el ciclo empieza más adelante, se abre en ese mes y no en uno
+        // que todavía no cuenta.
+        .onChange(of: doc.config.cycleStartYearMonth, initial: true) {
+            if let inicio = FinanceEngine.pendingStart(doc: doc) {
+                viewYear = inicio.year
+                viewMonth = inicio.month
+            }
+        }
     }
 
     /// Varias columnas si entran; en el teléfono, una.
