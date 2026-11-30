@@ -23,7 +23,7 @@ async function rest(path: string, init: RequestInit = {}) {
 const rpc = (fn: string, args: Record<string, unknown>) => rest(`rpc/${fn}`, { method: "POST", body: JSON.stringify(args) });
 
 async function datos() {
-  const filas = await rest(`user_data?id=eq.${DUENO}&select=habits_data,tasks_data,finances_data,updated_at`);
+  const filas = await rest(`user_data?id=eq.${DUENO}&select=habits_data,tasks_data,finances_data,stats_data,updated_at`);
   if (!filas?.length) throw new Error("no encontré tus datos");
   return filas[0];
 }
@@ -98,6 +98,8 @@ const herramientas: any[] = [
           const log = h.logs?.[dia];
           return {
             habito: h.title, icono: h.icon,
+            ...(h.pillar ? { pilar: h.pillar } : {}),
+            ...(h.source === "diary" ? { se_cumple_escribiendo_en_el_diario: true } : {}),
             estado: log?.completed ? "hecho" : enPausa(log) ? (log.status === "rest" ? "descanso" : "imprevisto")
               : h.weeklyTarget && semana(h, dia) >= h.weeklyTarget ? "mínimo semanal cumplido" : "pendiente",
             ...(h.type === "numeric" ? { valor: log?.value ?? 0, meta: h.goal, unidad: h.unit } : {}),
@@ -131,6 +133,8 @@ const herramientas: any[] = [
         }
         return {
           habito: h.title, icono: h.icon, tipo: h.type,
+          ...(h.pillar ? { pilar: h.pillar } : {}),
+          ...(h.source === "diary" ? { se_cumple_escribiendo_en_el_diario: true } : {}),
           ...(h.weeklyTarget ? { minimo_semanal: h.weeklyTarget, esta_semana: semana(h, hoy) } : {}),
           [`hechos_ultimos_${n}_dias`]: hechos, pausas, racha_propia: propia,
         };
@@ -197,7 +201,9 @@ const herramientas: any[] = [
         .sort((x: any, y: any) => (y.updatedAt || y.createdAt || 0) - (x.updatedAt || x.createdAt || 0))
         .slice(0, Math.min(50, Math.max(1, Number(a.limite) || 10)))
         .map((n: any) => ({ titulo: n.title || null, texto: n.content,
-          fecha: n.createdAt ? new Date(n.createdAt).toISOString().slice(0, 10) : null }));
+          fecha: n.createdAt ? new Date(n.createdAt).toISOString().slice(0, 10) : null,
+          // en qué terminó lo escrito: un paso (tarea), soltarlo, o la frase que se llevó
+          aterrizaje: n.landing ? (n.landing.kind === "step" ? "paso: " + n.landing.text : n.landing.kind === "release" ? "soltado" : n.landing.text) : null }));
     },
   },
   {
@@ -224,6 +230,8 @@ const herramientas: any[] = [
           ...(budgets[categoria] != null ? { presupuesto: budgets[categoria], queda: Math.round((budgets[categoria] - gastado) * 100) / 100 } : {}),
         })),
         objetivo_ingresos: f.config?.monthlyIncomeGoal ?? null,
+        ciclo_empieza: f.config?.cycleStartYearMonth ?? null,
+        ...(f.config?.cycleStartYearMonth && mes < f.config.cycleStartYearMonth ? { aviso: "Ese mes es anterior al inicio del ciclo: no cuenta." } : {}),
       };
     },
   },
@@ -242,6 +250,60 @@ const herramientas: any[] = [
         .sort((x: any, y: any) => (x.date < y.date ? 1 : -1))
         .slice(0, 300)
         .map((g: any) => ({ fecha: g.date, monto: g.amount, categoria: g.category, nota: g.note || null, banco: bancos[g.account] || null }));
+    },
+  },
+  {
+    name: "prioridades",
+    description: "Las prioridades de la semana y del mes: cuántas van hechas desde el lunes (o desde el día 1) y cuáles faltan, con su grupo.",
+    inputSchema: { type: "object", properties: {} },
+    run: (d: any) => {
+      const hoy = hoyClave();
+      const grupos = Object.fromEntries((d.tasks_data?.groups || []).map((g: any) => [g.id, g.name]));
+      const tareas = d.tasks_data?.tasks || [];
+      const ms = (dia: string) => new Date(dia + "T00:00:00Z").getTime();
+      const bloque = (foco: string, desde: string) => {
+        const suyas = tareas.filter((t: any) => t.focus === foco);
+        const pendientes = suyas.filter((t: any) => !t.completed).sort((x: any, y: any) => (x.createdAt || 0) - (y.createdAt || 0));
+        const hechas = suyas.filter((t: any) => t.completed && (t.completedAt || 0) >= ms(desde));
+        return {
+          desde, hechas: hechas.length, total: hechas.length + pendientes.length,
+          pendientes: pendientes.map((t: any) => ({ tarea: t.text, grupo: grupos[t.groupId] || null })),
+          hechas_lista: hechas.map((t: any) => t.text),
+        };
+      };
+      return { semana: bloque("week", lunes(hoy)), mes: bloque("month", hoy.slice(0, 8) + "01") };
+    },
+  },
+  {
+    name: "pilares",
+    description: "Los 5 pilares (mental, físico, financiero, laboral, social): dónde estás (punto A) y a dónde vas (punto B) con sus notas de 1 a 10, la barrera, la acción mínima diaria, los hábitos que los sirven y si hoy están hechos; más la última revisión semanal y los cierres de los últimos días.",
+    inputSchema: { type: "object", properties: { dias: { type: "number", description: "Cuántos días de cierres devolver (1–30, por defecto 7)." } } },
+    run: (d: any, a: any) => {
+      const p = d.stats_data?.pillars || {};
+      const hoy = hoyClave();
+      const hs = d.habits_data?.habits || [];
+      const nombre: Record<string, string> = { mental: "Mental", fisico: "Físico", financiero: "Financiero", laboral: "Laboral", social: "Social" };
+      const n = Math.min(30, Math.max(1, Number(a.dias) || 7));
+      const desde = sumar(hoy, -(n - 1));
+      const ultima = [...(p.reviews || [])].sort((x: any, y: any) => (x.date < y.date ? 1 : -1))[0];
+      return {
+        pilares: Object.keys(nombre).map((id) => {
+          const x = p.pillars?.[id] || {};
+          return {
+            pilar: nombre[id], en_foco: x.enFoco !== false,
+            punto_a: x.puntoA || null, nota_a: x.scoreA ?? null, punto_b: x.puntoB || null, nota_b: x.scoreB ?? null,
+            quien_sere: x.quienSere || null, barrera: x.barrera || null, accion_minima: x.minimo || null,
+            habitos: hs.filter((h: any) => h.pillar === id && !h.archived)
+              .map((h: any) => ({ habito: h.title, hoy: h.logs?.[hoy]?.completed ? "hecho" : "pendiente" })),
+          };
+        }),
+        ultima_revision: ultima ? { fecha: ultima.date, notas: ultima.scores, reflexion: ultima.reflexion || null,
+          mejora_1_por_ciento: ultima.mejora1pct || null, pospuse: ultima.pospuse || null } : null,
+        cierres: (p.closes || []).filter((c: any) => c.date >= desde).sort((x: any, y: any) => (x.date < y.date ? 1 : -1))
+          .map((c: any) => ({ fecha: c.date,
+            pilares_hechos: Object.entries(c.done || {}).filter(([, v]) => v).map(([k]) => nombre[k] || k),
+            hizo: c.hizo || null, mejora: c.mejora || null, evite: c.evite || null })),
+      };
     },
   },
   {
@@ -276,9 +338,12 @@ async function manejar(msg: any) {
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.1.0" },
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.2.0" },
       instructions: "Datos personales de Congruence (solo lectura). Responde en español neutro. " +
         "Las tareas pueden ser prioridad de la semana o del mes (campo prioridad_de), y los gastos llevan el banco del que salieron. " +
+        "Un hábito marcado se_cumple_escribiendo_en_el_diario se cumple solo el día que hay una nota de verdad en el Diario, y cada nota " +
+        "puede traer su aterrizaje (un paso, soltarlo, o una frase). Los pilares tienen punto A (dónde estás) y punto B (a dónde vas), y los hábitos pueden servir a uno. " +
+        "Finanzas cuenta desde ciclo_empieza: antes de ese mes nada cuenta. " +
         "Estabilidad = % de hábitos cumplidos del día; los días en pausa (descanso o imprevisto) no cuentan, y un hábito semanal " +
         "que ya cumplió su mínimo sale del cálculo. El día empieza a las 5 AM. Racha = días seguidos con algo cumplido." });
   }
