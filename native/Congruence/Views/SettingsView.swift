@@ -12,7 +12,6 @@ import UIKit
 struct SettingsView: View {
     var onLogin: () -> Void = {}
 
-    @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
     @AppStorage("translucency") private var translucencyRaw = Translucency.medium.rawValue
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
@@ -45,18 +44,14 @@ struct SettingsView: View {
                     .foregroundStyle(Palette.text)
 
                 section("Apariencia") {
-                    row("Tema", detail: "Claro, oscuro, o el que tenga tu equipo.") {
-                        options(Appearance.allCases, selected: Appearance(rawValue: appearanceRaw) ?? .system,
-                                label: \.label) { appearanceRaw = $0.rawValue }
-                    }
+                    // El tema es siempre el del sistema; no hay nada que elegir.
                     #if os(macOS)
-                    divider
                     row("Fondo de la ventana", detail: "Cuánto deja ver lo que hay detrás.") {
                         options(Translucency.allCases, selected: Translucency(rawValue: translucencyRaw) ?? .medium,
                                 label: \.label) { translucencyRaw = $0.rawValue }
                     }
-                    #endif
                     divider
+                    #endif
                     row("Sonidos", detail: "Al completar una tarea o guardar una nota.") {
                         Toggle("", isOn: Binding(get: { tasks.document.soundEnabled },
                                                  set: { _ in tasks.toggleSound() }))

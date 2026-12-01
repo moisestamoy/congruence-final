@@ -320,42 +320,6 @@ enum Translucency: String, CaseIterable {
     }
 }
 
-enum Appearance: String, CaseIterable {
-    case system, dark, light
-
-    var label: String {
-        switch self {
-        case .system: return "Sistema"
-        case .dark:   return "Oscuro"
-        case .light:  return "Claro"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .system: return "circle.lefthalf.filled"
-        case .dark:   return "moon.fill"
-        case .light:  return "sun.max.fill"
-        }
-    }
-
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .dark:   return .dark
-        case .light:  return .light
-        }
-    }
-
-    var next: Appearance {
-        switch self {
-        case .system: return .dark
-        case .dark:   return .light
-        case .light:  return .system
-        }
-    }
-}
-
 
 // MARK: - Radios
 

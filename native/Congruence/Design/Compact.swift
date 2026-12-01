@@ -92,7 +92,6 @@ struct PhoneTabBar: View {
     var onLogin: () -> Void
     var onPlus: (_ dictate: Bool) -> Void = { _ in }
 
-    @AppStorage("appearance") private var appearanceRaw = Appearance.system.rawValue
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
     @Namespace private var nav
@@ -100,7 +99,6 @@ struct PhoneTabBar: View {
     @State private var startingOver = false
     @Environment(FinanceStore.self) private var finances
 
-    private var appearance: Appearance { Appearance(rawValue: appearanceRaw) ?? .system }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -283,9 +281,6 @@ struct PhoneTabBar: View {
                 Button("Entrar con tu cuenta", action: onLogin)
             }
             Divider()
-            Button("Apariencia: \(appearance.label)") {
-                withAnimation(.smooth(duration: 0.25)) { appearanceRaw = appearance.next.rawValue }
-            }
             Button("Empezar de cero…") { startingOver = true }
             if auth.session != nil {
                 Divider()
