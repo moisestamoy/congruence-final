@@ -396,5 +396,167 @@ do {
     check(nueva != nil && s2.pageLines().map(\.text) == ["suelta", "Juano", "j1", "j3", "j2"], "una prioridad escrita en Semana cae en su lugar")
 }
 
+// MARK: - La página, tecleando
+
+do {
+    let e = FakeEditor()
+    check(e.text == "○ ", "la página vacía ofrece una casilla")
+    e.type("uno\ndos")
+    check(e.text == "○ uno\n○ dos", "Enter en una casilla abre otra casilla")
+    e.type("\n")
+    check(e.lines.last == "○ ", "casilla nueva vacía")
+    e.type("\n")
+    check(e.lines.last == "", "Enter en una casilla vacía sale de la lista")
+    e.type("25nov\n")
+    check(e.lines.suffix(2) == ["25nov", ""], "Enter en texto normal sigue con texto normal")
+    e.type("[] llamar")
+    check(e.lines.last == "○ llamar", "[] y espacio crea una casilla")
+    e.type("\n\n- pan\nleche")
+    check(e.lines.suffix(2) == ["– pan", "– leche"], "guion y espacio crea una lista, y Enter la sigue")
+    e.type("\n\n* a")
+    check(e.lines.last == "• a", "asterisco y espacio crea viñetas")
+
+    // Sangría.
+    e.type("\t")
+    check(e.lines.last == "\t• a", "Tab sangra un ítem de lista")
+    e.type("\nb")
+    check(e.lines.last == "\t• b", "Enter conserva la sangría")
+    e.type("\n\n")
+    check(e.lines.last == "• ", "Enter en un ítem sangrado vacío primero quita la sangría")
+    e.type("\n")
+    check(e.lines.last == "", "y otro Enter sale de la lista")
+    e.end(of: 0)
+    e.type("\t\t\t\t\t")
+    check(e.lines[0] == "\t\t\t○ uno", "la sangría tiene tope")
+    e.select(5)
+    e.backspace(); e.backspace(); e.backspace()
+    check(e.lines[0] == "○ uno", "borrar al principio quita la sangría de a una")
+    e.backspace()
+    check(e.lines[0] == "uno", "y después quita la casilla")
+    e.core.perform(.check)
+    check(e.lines[0] == "○ uno", "el botón de casilla la pone")
+    e.core.perform(.check)
+    check(e.lines[0] == "uno", "y la quita")
+    e.core.perform(.check)
+
+    // El cursor no se queda delante de la casilla.
+    e.select(0)
+    check(e.pageSelection.location == 2, "el cursor salta al texto de la casilla")
+
+    // Marcar.
+    e.core.toggleDone(at: 0)
+    check(e.lines[0] == "● uno", "marcar cambia la casilla")
+    check(e.core.currentLines()[0].kind == .task(done: true), "y la línea queda hecha")
+    e.core.toggleDone(at: 0)
+
+    // Estilos.
+    let fecha = e.lines.firstIndex(of: "25nov")!
+    e.end(of: fecha)
+    check(e.core.currentLines()[fecha].style == .body, "un renglón suelto es texto normal")
+    e.core.perform(.style(.heading))
+    check(e.core.currentLines()[fecha].style == .heading, "encabezado")
+    e.type("\nx")
+    check(e.core.currentLines()[fecha + 1].style == .body, "después de un encabezado viene cuerpo")
+    e.backspace(); e.backspace()
+    e.end(of: 1)
+    e.core.perform(.style(.title))
+    check(e.lines[1] == "dos" && e.core.currentLines()[1].style == .title, "título quita la casilla")
+    e.core.perform(.check)
+    check(e.lines[1] == "○ dos", "y la casilla vuelve")
+
+    // Negrita.
+    e.select(2, 3)
+    e.core.perform(.mark(PageMark.bold))
+    check(e.core.currentLines()[0].marks == [PageMark(loc: 0, len: 3, flags: 1)], "negrita sobre la selección")
+    e.select(3, 1)
+    e.core.perform(.mark(PageMark.italic))
+    check(e.core.currentLines()[0].marks.count == 3, "cursiva encima de negrita parte los tramos")
+    e.select(2, 3)
+    e.core.perform(.mark(PageMark.italic))
+    e.core.perform(.mark(PageMark.italic))
+    e.core.perform(.mark(PageMark.bold))
+    check(e.core.currentLines()[0].marks.isEmpty, "quitar negrita y cursiva deja el texto limpio")
+    e.end(of: 0)
+    e.core.perform(.mark(PageMark.bold))
+    e.type("X")
+    check(e.core.currentLines()[0].marks == [PageMark(loc: 3, len: 1, flags: 1)], "negrita sin selección vale para lo próximo que escribas")
+    e.type("Y")
+    check(e.core.currentLines()[0].marks == [PageMark(loc: 3, len: 2, flags: 1)], "y sigue mientras escribes")
+
+    // Mover un renglón: el id va con el texto.
+    let antes = e.core.currentLines()
+    e.end(of: 0)
+    e.core.perform(.moveDown)
+    let despues = e.core.currentLines()
+    check(despues[1].id == antes[0].id && despues[1].text == antes[0].text && despues[0].id == antes[1].id, "bajar un renglón lo cambia con el de abajo, con su id")
+    check(despues[1].marks == antes[0].marks, "y con su negrita")
+    e.core.perform(.moveUp)
+    check(e.core.currentLines().map(\.id) == antes.map(\.id), "subirlo lo devuelve")
+
+    // Borrar un renglón y que vuelva (⌘Z): es la misma línea.
+    let id1 = e.core.currentLines()[1].id
+    let l1 = e.lines[1]
+    let inicio = (e.lines[0] as NSString).length + 1
+    e.select(inicio, (l1 as NSString).length + 1)
+    e.backspace()
+    check(!e.core.currentLines().contains { $0.id == id1 }, "renglón borrado")
+    e.select(inicio)
+    e.storage.replaceCharacters(in: NSRange(location: inicio, length: 0), with: l1 + "\n")
+    e.core.textChanged()
+    check(e.core.currentLines()[1].id == id1, "si vuelve igual, vuelve con su id")
+}
+
+do {
+    // Guardar y volver a cargar: nada cambia y nada se pierde.
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cg-page-\(UUID().uuidString).json")
+    let store = TaskStore(fileURL: url)
+    let g = store.addGroup(name: "Juano", color: "#5b8dd9")
+    let e = FakeEditor(store: store)
+    e.type("Plan")
+    e.core.perform(.style(.title))
+    e.type("\nJuano")
+    e.core.perform(.style(.heading))
+    e.type("\n[] llamar a Kevin\nmandar reporte\n\n- nota suelta")
+    e.end(of: 2)
+    e.select(e.pageSelection.location - 5, 5)
+    e.core.perform(.mark(PageMark.bold))
+    e.end(of: 3)
+    e.type("\t")
+    e.save()
+    check(store.pending().count == 2, "dos tareas guardadas")
+    check(store.document.titles.count == 3, "título, encabezado y un ítem de lista aparte")
+    check(store.document.tasks.allSatisfy { $0.groupId == g }, "bajo el encabezado Juano, las tareas son de Juano")
+    let kevin = store.document.tasks.first { $0.text == "llamar a Kevin" }
+    check(kevin?.pageMarks == [PageMark(loc: 9, len: 5, flags: 1)], "la negrita se guarda aparte; el texto queda limpio")
+    check(store.document.tasks.first { $0.text == "mandar reporte" }?.pageIndent == 1, "la sangría se guarda")
+    let texto = e.text
+    let ids = e.core.currentLines().map(\.id)
+    e.core.sync(from: store.pageLines())
+    check(e.text == texto && e.core.currentLines().map(\.id) == ids, "volver a leer lo guardado no mueve nada")
+
+    let otra = FakeEditor(store: store)
+    check(otra.text == texto, "otra ventana abre la misma página")
+    check(PageText.settled(otra.core.currentLines()) == PageText.settled(e.core.currentLines()), "con los mismos estilos y negritas")
+    check(otra.core.currentLines()[0].style == .title && otra.core.currentLines()[1].style == .heading, "título y encabezado sobreviven")
+
+    // Algo que llega de fuera mientras la página está abierta.
+    store.addTask(text: "desde el Notch", priority: .normal, deadline: nil, groupId: nil)
+    e.core.sync(from: store.pageLines())
+    check(e.lines.last == "○ desde el Notch", "una tarea añadida por fuera aparece al final")
+
+    // Borrar todo no deja la página sin casilla, y deshacer devuelve las tareas enteras.
+    let idKevin = kevin!.id
+    e.select(0, (e.text as NSString).length)
+    e.backspace()
+    check(e.text == "○ ", "borrar todo deja una casilla")
+    e.save()
+    check(store.pending().isEmpty, "y las tareas se van")
+    e.storage.replaceCharacters(in: NSRange(location: 0, length: e.storage.length), with: texto)
+    e.core.textChanged()
+    e.save()
+    let vuelta = store.document.tasks.first { $0.id == idKevin }
+    check(vuelta != nil && vuelta?.groupId == g, "al volver el texto, la tarea vuelve con su id y su grupo")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

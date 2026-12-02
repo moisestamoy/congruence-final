@@ -68,6 +68,8 @@ struct TasksView: View {
     /// Sube cuando algo pide escribir una tarea estando en la vista Nota: el
     /// cursor va a la línea nueva en vez de abrir el campo de la lista.
     @State private var noteWriteToken = 0
+    /// La barra de la página (casilla, estilo, negrita) y el editor se hablan por aquí.
+    @State private var pageCommands = PageCommands()
 
     var body: some View {
         // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
@@ -117,7 +119,7 @@ struct TasksView: View {
                             .padding(.horizontal, sideMargin)
                             .frame(maxWidth: .infinity)
                     }
-                    TaskPage(writeToken: noteWriteToken, onEdit: { editing = $0 })
+                    TaskPage(writeToken: noteWriteToken, commands: pageCommands, onEdit: { editing = $0 })
                 }
             } else {
                 ScrollView {
@@ -258,6 +260,11 @@ struct TasksView: View {
                     .tracking(-0.8)
                     .foregroundStyle(Palette.text)
                 Spacer()
+                // En el iPhone la barra va encima del teclado.
+                if tab == .tareas && layout == .note && !isCompact {
+                    PageToolbar(commands: pageCommands)
+                        .padding(.trailing, 8)
+                }
                 layoutSwitch
                     .opacity(tab == .tareas ? 1 : 0)
                     .disabled(tab != .tareas)

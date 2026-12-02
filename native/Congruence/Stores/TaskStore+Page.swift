@@ -17,11 +17,14 @@ extension TaskStore {
             }
             guard !t.text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
             items.append(Item(order: t.noteOrder, title: false, offset: i,
-                              line: PageLine(id: t.id, kind: .task(done: t.completed), text: t.text)))
+                              line: PageLine(id: t.id, kind: .task(done: t.completed), text: t.text,
+                                             indent: t.pageIndent,
+                                             marks: PageMark.normalized(t.pageMarks, length: (t.text as NSString).length))))
         }
         for (i, t) in document.titles.enumerated() {
             items.append(Item(order: t.noteOrder ?? 0, title: true, offset: i,
-                              line: PageLine(id: t.id, kind: .title, text: t.text)))
+                              line: PageLine(id: t.id, kind: .title, text: t.text, style: t.style, indent: t.indent,
+                                             marks: PageMark.normalized(t.marks, length: (t.text as NSString).length))))
         }
         items.sort { a, b in
             switch (a.order, b.order) {
@@ -106,7 +109,8 @@ extension TaskStore {
             let n = Double(i)
             switch line.kind {
             case .title:
-                titles.append(PageTitle(id: line.id, text: line.text, order: n))
+                titles.append(PageTitle(id: line.id, text: line.text, order: n, style: line.style,
+                                        indent: line.indent, marks: line.marks))
                 grupoActual = grupoPorNombre[Self.fold(line.text.trimmingCharacters(in: .whitespaces))]
                 if lugar[line.id] != nil { quitar.insert(line.id) }
             case .task(let hecha):
@@ -117,6 +121,8 @@ extension TaskStore {
                 if let j = lugar[line.id] {
                     if tasks[j].text != line.text { tasks[j].text = line.text }
                     if tasks[j].noteOrder != n { tasks[j].noteOrder = n }
+                    if tasks[j].pageIndent != line.indent { tasks[j].pageIndent = line.indent }
+                    if tasks[j].pageMarks != line.marks { tasks[j].pageMarks = line.marks }
                     if tasks[j].completed != hecha {
                         tasks[j].completed = hecha
                         tasks[j].completedAt = hecha ? ahora : nil
@@ -132,6 +138,8 @@ extension TaskStore {
                     nueva.completed = false
                     nueva.completedAt = nil
                     nueva.noteOrder = n
+                    nueva.pageIndent = line.indent
+                    nueva.pageMarks = line.marks
                     if hecha {
                         nueva.completed = true
                         nueva.completedAt = ahora

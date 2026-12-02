@@ -11,6 +11,6 @@ swiftc -O -o "$OUT" \
   "$SRC"/Models/Tasks.swift "$SRC"/Models/Page.swift "$SRC"/Models/Finance.swift "$SRC"/Models/FinanceEngine.swift \
   "$SRC"/Stores/DiskWriter.swift "$SRC"/Stores/StoreRecovery.swift "$SRC"/Stores/UndoCenter.swift \
   "$SRC"/Stores/HabitStore.swift "$SRC"/Stores/TaskStore.swift "$SRC"/Stores/TaskStore+Groups.swift "$SRC"/Stores/TaskStore+Page.swift \
-  "$SRC"/Services/DayClock.swift \
+  "$SRC"/Services/DayClock.swift "$SRC"/Views/Tasks/PageCore.swift \
   support.swift main.swift
 "$OUT"
