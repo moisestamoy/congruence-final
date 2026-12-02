@@ -62,9 +62,19 @@ final class TaskStore {
         writer.schedule { try? JSONEncoder().encode(copia) }
     }
 
-    private func commit() {
+    func commit() {
         writeToDisk()
         onLocalChange?()
+    }
+
+    /// Las tareas borradas desde la página en esta sesión, enteras. Si la
+    /// línea vuelve (⌘Z), vuelve con su grupo, su fecha y sus notas.
+    @ObservationIgnored var pageTrash: [String: TodoTask] = [:]
+
+    /// Un cambio local armado fuera de este archivo (la página): se guarda y se sube.
+    func replaceDocument(_ doc: TasksDocument) {
+        document = doc
+        commit()
     }
 
     func adoptRemote(_ remote: TasksDocument) {
@@ -250,18 +260,15 @@ final class TaskStore {
         guard !text.isEmpty else { return nil }
         var task = TodoTask(text: text, priority: .normal, deadline: nil, groupId: groupId)
         if let focus { task.focus = focus }
-        var orden = noteLines().map(\.id)
+        // El orden es el de la página entera: títulos y hechas incluidos.
+        var orden = pageLines().map(\.id)
         if let after, let i = orden.firstIndex(of: after) { orden.insert(task.id, at: i + 1) }
         else { orden.append(task.id) }
-        // Una sola copia, un solo guardado: antes cada línea rearmaba la
-        // lista entera para cambiarle un número.
         var tasks = document.tasks
         tasks.append(task)
-        let lugar = Self.indexById(tasks)
-        for (posicion, id) in orden.enumerated() {
-            guard let i = lugar[id] else { continue }
-            tasks[i].noteOrder = Double(posicion)
-        }
+        var titles = document.titles
+        Self.renumber(orden, tasks: &tasks, titles: &titles)
+        if titles != document.titles { document.titles = titles }
         document.tasks = tasks
         commit()
         return task.id
@@ -282,7 +289,7 @@ final class TaskStore {
 
     /// Dónde está cada tarea en la lista. Si un id se repite, vale el primero,
     /// igual que al buscarlo de a uno.
-    private static func indexById(_ tasks: [TodoTask]) -> [String: Int] {
+    static func indexById(_ tasks: [TodoTask]) -> [String: Int] {
         var lugar: [String: Int] = [:]
         lugar.reserveCapacity(tasks.count)
         for (i, t) in tasks.enumerated() where lugar[t.id] == nil { lugar[t.id] = i }
@@ -291,7 +298,7 @@ final class TaskStore {
 
     /// Una tarea que se repite: al completarla nace la siguiente con su
     /// fecha. Si se deshace, la siguiente se va, salvo que ya la hayas tocado.
-    private static func repeatIfNeeded(_ id: String, completed: Bool, in tasks: inout [TodoTask]) {
+    static func repeatIfNeeded(_ id: String, completed: Bool, in tasks: inout [TodoTask]) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
         let tarea = tasks[i]
         if completed {

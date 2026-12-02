@@ -107,21 +107,18 @@ struct TasksView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
             } else if tab == .tareas && layout == .note {
-                // Una página para escribir: sin filtros ni compositor.
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        // El dictado usa el mismo campo que en la lista.
-                        if composing != nil {
-                            TaskComposer(column: composing ?? .pending, composing: $composing)
-                        }
-                        NotePage(writeToken: noteWriteToken, onEdit: { editing = $0 })
+                // Una página para escribir, como una nota: sin filtros.
+                VStack(alignment: .leading, spacing: 0) {
+                    // El dictado usa el mismo campo que en la lista.
+                    if composing != nil {
+                        TaskComposer(column: composing ?? .pending, composing: $composing)
+                            .padding(.top, 18)
+                            .frame(maxWidth: 672, alignment: .leading)
+                            .padding(.horizontal, sideMargin)
+                            .frame(maxWidth: .infinity)
                     }
-                        .padding(.vertical, 28)
-                        .frame(maxWidth: 672, alignment: .leading)
-                        .padding(.horizontal, sideMargin)
-                        .frame(maxWidth: .infinity)
+                    TaskPage(writeToken: noteWriteToken, onEdit: { editing = $0 })
                 }
-                .scrollDismissesKeyboard(.interactively)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {

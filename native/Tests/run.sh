@@ -8,9 +8,9 @@ OUT="${TMPDIR:-/tmp}/congruence-tests-bin"
 swiftc -O -o "$OUT" \
   "$SRC"/Models/Dates.swift "$SRC"/Models/JSONValue.swift "$SRC"/Models/JSONRecord.swift \
   "$SRC"/Models/Habit.swift "$SRC"/Models/HabitsDocument.swift "$SRC"/Models/Pillars.swift \
-  "$SRC"/Models/Tasks.swift "$SRC"/Models/Finance.swift "$SRC"/Models/FinanceEngine.swift \
+  "$SRC"/Models/Tasks.swift "$SRC"/Models/Page.swift "$SRC"/Models/Finance.swift "$SRC"/Models/FinanceEngine.swift \
   "$SRC"/Stores/DiskWriter.swift "$SRC"/Stores/StoreRecovery.swift "$SRC"/Stores/UndoCenter.swift \
-  "$SRC"/Stores/HabitStore.swift "$SRC"/Stores/TaskStore.swift "$SRC"/Stores/TaskStore+Groups.swift \
+  "$SRC"/Stores/HabitStore.swift "$SRC"/Stores/TaskStore.swift "$SRC"/Stores/TaskStore+Groups.swift "$SRC"/Stores/TaskStore+Page.swift \
   "$SRC"/Services/DayClock.swift \
   support.swift main.swift
 "$OUT"

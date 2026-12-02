@@ -298,5 +298,103 @@ do {
     check(pasos <= UndoCenter.limit, "no más de \(UndoCenter.limit) pasos guardados")
 }
 
+// MARK: - La página de Tareas
+
+do {
+    // Texto ↔ renglones.
+    check(PageText.parse("○ comprar pan").text == "comprar pan", "casilla abierta")
+    check(PageText.parse("● listo").kind == .task(done: true), "casilla hecha")
+    check(PageText.parse("25nov").kind == .title, "renglón suelto es título")
+    check(PageText.parse("○sin espacio").text == "sin espacio", "casilla sin espacio")
+    check(PageText.parse("○ uno ").text == "uno ", "no recorta el espacio final mientras escribes")
+    let l = PageLine(id: "a", kind: .task(done: false), text: "x")
+    check(PageText.render(l) == "○ x", "se escribe con su casilla")
+
+    // Los ids siguen a los renglones.
+    var n = 0
+    let nuevo = { () -> String in n += 1; return "n\(n)" }
+    check(PageText.carry(old: ["a", "b", "c"], ids: ["1", "2", "3"], new: ["a", "b", "", "c"], makeId: nuevo) == ["1", "2", "n1", "3"], "Enter al final de un renglón")
+    check(PageText.carry(old: ["○ abc"], ids: ["1"], new: ["○ ", "○ abc"], makeId: nuevo) == ["n2", "1"], "Enter al principio: el texto conserva su id")
+    check(PageText.carry(old: ["○ abc"], ids: ["1"], new: ["○ ab", "○ c"], makeId: nuevo) == ["1", "n3"], "partir un renglón")
+    check(PageText.carry(old: ["a", "b", "c"], ids: ["1", "2", "3"], new: ["a", "c"], makeId: nuevo) == ["1", "3"], "borrar el del medio")
+    check(PageText.carry(old: ["a", "b"], ids: ["1", "2"], new: ["ab"], makeId: nuevo) == ["1"], "unir dos renglones")
+    check(PageText.carry(old: ["a", "a", "a"], ids: ["1", "2", "3"], new: ["a", "a"], makeId: nuevo).count == 2, "renglones repetidos")
+    check(PageText.carry(old: [], ids: [], new: ["x"], makeId: nuevo) == ["n4"], "desde vacío")
+
+    // Pegar una nota de fuera.
+    check(PageText.importing("- [ ] uno\n- [x] dos\nTítulo", intoTask: false, atBlankLine: true) == "○ uno\n● dos\nTítulo", "pegar una lista de Notas")
+    check(PageText.importing("uno\ndos\n\ntres", intoTask: true, atBlankLine: false) == "uno\n○ dos\n○ tres", "pegar dentro de una casilla")
+    check(PageText.importing("hola", intoTask: true, atBlankLine: false) == "hola", "pegar una palabra no cambia nada")
+    check(PageText.exporting("25nov\n○ a\n● b") == "25nov\n- [ ] a\n- [x] b", "copiar saca casillas legibles")
+
+    // Guardar la página en el almacén.
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cg-page-\(UUID().uuidString).json")
+    let t = TaskStore(fileURL: url)
+    let anto = t.addGroup(name: "AntoEcom", color: "#e05252")
+    t.applyPage([
+        PageLine(id: "t1", kind: .title, text: "25nov"),
+        PageLine(id: "a", kind: .task(done: false), text: "uno"),
+        PageLine(id: "b", kind: .task(done: false), text: "dos"),
+        PageLine(id: "vacia", kind: .task(done: false), text: ""),
+        PageLine(id: "t2", kind: .title, text: "antoecom"),
+        PageLine(id: "c", kind: .task(done: false), text: "tres"),
+    ], known: [])
+    check(t.document.tasks.count == 3, "tres tareas; la casilla vacía no se guarda")
+    check(t.document.titles.count == 2, "dos títulos aparte de las tareas")
+    check(t.pending().count == 3, "los títulos no son tareas")
+    check(t.document.tasks.first { $0.id == "c" }?.groupId == anto, "bajo el título de un grupo, la tarea es de ese grupo")
+    check(t.document.tasks.first { $0.id == "a" }?.groupId == nil, "bajo una fecha no tiene grupo")
+    check(t.pageLines().map(\.id) == ["t1", "a", "b", "t2", "c"], "la página vuelve en el mismo orden")
+
+    var pagina = t.pageLines()
+    pagina[1].kind = .task(done: true)
+    pagina[2].text = "dos cambiado"
+    t.applyPage(pagina, known: Set(pagina.map(\.id)))
+    check(t.document.tasks.first { $0.id == "a" }?.completed == true, "marcar en la página completa la tarea")
+    check(t.document.tasks.first { $0.id == "b" }?.text == "dos cambiado", "el texto se actualiza")
+    check(t.pageLines().map(\.id) == ["t1", "a", "b", "t2", "c"], "lo marcado se queda en su sitio")
+    check(t.pending().count == 2, "y ya no cuenta como pendiente")
+
+    // Algo que llegó de otro equipo y la página no conocía: no se borra.
+    t.addTask(text: "de otro lado", priority: .normal, deadline: nil, groupId: nil)
+    let conocidas = Set(pagina.map(\.id))
+    pagina.removeAll { $0.id == "b" || $0.id == "a" }
+    t.applyPage(pagina, known: conocidas)
+    check(!t.document.tasks.contains { $0.id == "b" }, "borrar el renglón de una pendiente la borra")
+    check(t.document.tasks.contains { $0.id == "a" && $0.completed }, "borrar el renglón de una hecha no borra la tarea")
+    check(!t.pageLines().contains { $0.id == "a" }, "pero deja de verse en la página")
+    check(t.document.tasks.contains { $0.text == "de otro lado" }, "lo que la página no conocía sigue ahí")
+    check(t.pageLines().last?.text == "de otro lado", "y aparece al final")
+
+    // Guardar lo mismo dos veces no cuenta como cambio.
+    var cambios = 0
+    t.onLocalChange = { cambios += 1 }
+    let igual = t.pageLines()
+    t.applyPage(igual, known: Set(igual.map(\.id)))
+    t.applyPage(igual, known: Set(igual.map(\.id)))
+    check(cambios <= 1, "guardar la página sin cambios no sube nada")
+
+    // Una casilla que pasa a ser título deja de ser tarea.
+    var otra = t.pageLines()
+    let i = otra.firstIndex { $0.id == "c" }!
+    otra[i].kind = .title
+    t.applyPage(otra, known: Set(otra.map(\.id)))
+    check(!t.document.tasks.contains { $0.id == "c" } && t.document.titles.contains { $0.id == "c" }, "quitar la casilla la vuelve título")
+
+    // La primera vez, la página se arma con los grupos como títulos.
+    let url2 = FileManager.default.temporaryDirectory.appendingPathComponent("cg-page-\(UUID().uuidString).json")
+    let s2 = TaskStore(fileURL: url2)
+    let g = s2.addGroup(name: "Juano", color: "#5b8dd9")
+    s2.addTasks([(text: "suelta", groupId: nil, tier: nil, deadline: nil),
+                 (text: "j1", groupId: g, tier: nil, deadline: nil),
+                 (text: "j2", groupId: g, tier: nil, deadline: nil)])
+    s2.seedPageIfNeeded()
+    check(s2.pageLines().map(\.text) == ["suelta", "Juano", "j1", "j2"], "la página arranca como se veía la nota")
+    s2.seedPageIfNeeded()
+    check(s2.document.titles.count == 1, "armarla dos veces no duplica títulos")
+    let nueva = s2.insertNoteLine("j3", groupId: g, after: s2.document.tasks.first { $0.text == "j1" }?.id)
+    check(nueva != nil && s2.pageLines().map(\.text) == ["suelta", "Juano", "j1", "j3", "j2"], "una prioridad escrita en Semana cae en su lugar")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)
