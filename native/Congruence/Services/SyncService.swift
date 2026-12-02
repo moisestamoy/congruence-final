@@ -528,6 +528,9 @@ final class SyncService {
                 body["updated_at"] = .string(Self.iso(stamp))
             }
 
+            // En qué zona horaria vive este dispositivo: el conector de Claude la
+            // usa para saber qué día es "hoy" aquí, y no en otro país.
+            if !body.isEmpty { body["tz"] = .string(TimeZone.current.identifier) }
             try await writeRow(body)
             // Cualquier bajada que haya leído antes de este punto quedó vieja.
             writeGeneration += 1

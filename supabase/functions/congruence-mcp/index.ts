@@ -3,13 +3,18 @@
 // Claude.ai (conector personalizado) también solo acepta URL: …/congruence-mcp/c/<clave de Claude>.
 // Grok (xAI) no deja mandar encabezados: usa …/congruence-mcp/g/<clave de Grok>, una clave aparte (Vault
 // mcp_congruence_grok_token) que se corta sola sin tocar la de Claude: ./herramientas/clave_conector.sh grok [rotar]
-// Las claves se validan contra el Vault (supabase/mcp-congruence.sql). Todo es de SOLO LECTURA y lee únicamente
-// la fila de user_data del dueño: en esa tabla hay otras cuentas.
+// Las claves se validan contra el Vault (supabase/mcp-congruence.sql). Lee y escribe únicamente la fila de
+// user_data del dueño: en esa tabla hay otras cuentas.
+// ESCRIBIR (desde 1.3.0): solo con la clave de Claude. La de Grok sigue de solo lectura y ni ve esas herramientas.
+// Cada escritura relee la columna, cambia UNA cosa y la guarda. Tareas y hábitos no tocan updated_at (igual que
+// la app: ese sello es de Finanzas); un gasto sí lo sella, igual que el atajo del iPhone (add-expense).
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const DUENO = "c4e734ed-ffce-41bb-befd-4b9092a7ad51"; // moisstamoy@gmail.com
+// La zona es la del último dispositivo que subió datos (columna tz); si falta, ésta.
 const ZONA = "Europe/Lisbon";
+let zona = ZONA;
 
 async function rest(path: string, init: RequestInit = {}) {
   const r = await fetch(`${SB_URL}/rest/v1/${path}`, {
@@ -23,15 +28,48 @@ async function rest(path: string, init: RequestInit = {}) {
 const rpc = (fn: string, args: Record<string, unknown>) => rest(`rpc/${fn}`, { method: "POST", body: JSON.stringify(args) });
 
 async function datos() {
-  const filas = await rest(`user_data?id=eq.${DUENO}&select=habits_data,tasks_data,finances_data,stats_data,updated_at`);
+  const filas = await rest(`user_data?id=eq.${DUENO}&select=habits_data,tasks_data,finances_data,stats_data,updated_at,tz`);
   if (!filas?.length) throw new Error("no encontré tus datos");
+  usarZona(filas[0].tz);
   return filas[0];
+}
+
+function usarZona(tz: unknown) {
+  zona = ZONA;
+  if (typeof tz !== "string" || !tz) return;
+  try { new Intl.DateTimeFormat("en-CA", { timeZone: tz }); zona = tz; } catch (_) { /* zona desconocida: la de siempre */ }
+}
+
+/** Relee una columna, deja que `cambiar` la modifique y la guarda. Devuelve lo que devuelva `cambiar`. */
+async function escribir(columna: string, cambiar: (doc: any) => any, sellar = false) {
+  const filas = await rest(`user_data?id=eq.${DUENO}&select=${columna},tz`);
+  if (!filas?.length) throw new Error("no encontré tus datos");
+  usarZona(filas[0].tz);
+  const doc = filas[0][columna] ?? {};
+  const resultado = cambiar(doc);
+  await rest(`user_data?id=eq.${DUENO}`, {
+    method: "PATCH",
+    body: JSON.stringify({ [columna]: doc, ...(sellar ? { updated_at: new Date().toISOString() } : {}) }),
+  });
+  return resultado;
+}
+const llano = (x: unknown) => String(x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** El único que coincide; si hay varios y ninguno es exacto, se pide precisar en vez de adivinar. */
+function elegir<T>(lista: T[], nombre: (x: T) => string, pedido: unknown, que: string): T {
+  const q = llano(pedido);
+  if (!q) throw new Error(`falta decir ${que}`);
+  const exactos = lista.filter((x) => llano(nombre(x)) === q);
+  if (exactos.length === 1) return exactos[0];
+  const parecidos = lista.filter((x) => llano(nombre(x)).includes(q));
+  if (parecidos.length === 1) return parecidos[0];
+  if (!parecidos.length) throw new Error(`no encontré ${que} "${pedido}". Hay: ${lista.map(nombre).slice(0, 30).join(" · ") || "ninguno"}`);
+  throw new Error(`"${pedido}" coincide con varios: ${parecidos.map(nombre).slice(0, 10).join(" · ")}. Di cuál exactamente.`);
 }
 
 // ── Fechas: el día de Congruence empieza a las 5 AM, igual que la app ──
 function hoyClave(): string {
   const ahora = new Date(Date.now() - 5 * 3600_000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA, year: "numeric", month: "2-digit", day: "2-digit" }).format(ahora);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(ahora);
 }
 const sumar = (dia: string, n: number) => {
   const d = new Date(dia + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
@@ -88,7 +126,7 @@ const herramientas: any[] = [
     inputSchema: { type: "object", properties: { fecha: FECHA("hoy") } },
     run: (d: any, a: any) => {
       const dia = valida(a.fecha) ? a.fecha : hoyClave();
-      const hs = d.habits_data?.habits || [];
+      const hs = (d.habits_data?.habits || []).filter((h: any) => !h.archived);
       const tareas = (d.tasks_data?.tasks || []).filter((t: any) => !t.completed);
       return {
         fecha: dia,
@@ -121,7 +159,7 @@ const herramientas: any[] = [
     run: (d: any, a: any) => {
       const n = Math.min(365, Math.max(1, Number(a.dias) || 30));
       const hoy = hoyClave();
-      return (d.habits_data?.habits || []).map((h: any) => {
+      return (d.habits_data?.habits || []).filter((h: any) => !h.archived).map((h: any) => {
         let hechos = 0, pausas = 0, propia = 0, corta = false;
         for (let i = 0; i < n; i++) {
           const log = h.logs?.[sumar(hoy, -i)];
@@ -149,7 +187,7 @@ const herramientas: any[] = [
       const hasta = valida(a.hasta) ? a.hasta : hoyClave();
       let desde = valida(a.desde) ? a.desde : sumar(hasta, -29);
       if (desde < sumar(hasta, -365)) desde = sumar(hasta, -365);
-      const hs = d.habits_data?.habits || [];
+      const hs = (d.habits_data?.habits || []).filter((h: any) => !h.archived);
       const dias: any[] = [];
       for (let x = desde; x <= hasta; x = sumar(x, 1)) dias.push({ fecha: x, estabilidad: pct(estabilidad(hs, x)) });
       const nums = dias.map((x) => parseInt(x.estabilidad)).filter((v) => !isNaN(v));
@@ -328,18 +366,128 @@ const herramientas: any[] = [
   },
 ];
 
+// ── Escribir (solo con la clave de Claude) ──
+const escritura: any[] = [
+  {
+    name: "agregar_tarea",
+    description: "Añade una tarea pendiente al final de la página de Tareas. Opcional: fecha límite, grupo (por nombre) y si es prioridad de la semana o del mes.",
+    inputSchema: { type: "object", required: ["texto"], properties: {
+      texto: { type: "string", description: "Lo que hay que hacer, en una línea." },
+      fecha_limite: { type: "string", description: "AAAA-MM-DD (opcional)." },
+      grupo: { type: "string", description: "Nombre de un grupo que ya exista (opcional)." },
+      prioridad: { type: "string", enum: ["semana", "mes"], description: "Marcarla como prioridad de la semana o del mes (opcional)." },
+    } },
+    run: (a: any) => escribir("tasks_data", (doc) => {
+      const texto = String(a.texto || "").replace(/\s*\n+\s*/g, " ").trim();
+      if (!texto) throw new Error("la tarea no tiene texto");
+      if (a.fecha_limite && !valida(a.fecha_limite)) throw new Error("fecha_limite debe ser AAAA-MM-DD");
+      const grupo = a.grupo ? elegir(doc.groups || [], (g: any) => g.name, a.grupo, "el grupo") : null;
+      doc.tasks = doc.tasks || [];
+      const lugares = [...doc.tasks, ...(doc.titles || [])].map((x: any) => Number(x.noteOrder)).filter((n) => !isNaN(n));
+      const tarea: any = {
+        id: crypto.randomUUID().toUpperCase(), text: texto, completed: false, completedAt: null, createdAt: Date.now(),
+        priority: null, deadline: a.fecha_limite || null, groupId: grupo?.id ?? null,
+        noteOrder: (lugares.length ? Math.max(...lugares) : -1) + 1,
+        ...(a.prioridad ? { focus: a.prioridad === "mes" ? "month" : "week" } : {}),
+      };
+      doc.tasks.push(tarea);
+      return { agregada: texto, grupo: grupo?.name ?? null, fecha_limite: tarea.deadline,
+        prioridad_de: a.prioridad === "mes" ? "el mes" : a.prioridad === "semana" ? "la semana" : null };
+    }),
+  },
+  {
+    name: "completar_tarea",
+    description: "Marca una tarea como hecha (o la devuelve a pendiente con hecha=false). Se busca por su texto; si coincide con varias, pide precisar.",
+    inputSchema: { type: "object", required: ["texto"], properties: {
+      texto: { type: "string", description: "El texto de la tarea, o una parte que la distinga." },
+      hecha: { type: "boolean", description: "Por defecto true." },
+    } },
+    run: (a: any) => escribir("tasks_data", (doc) => {
+      const hecha = a.hecha !== false;
+      const candidatas = (doc.tasks || []).filter((t: any) => !!t.completed !== hecha);
+      const t: any = elegir(candidatas, (x: any) => x.text, a.texto, hecha ? "la tarea pendiente" : "la tarea hecha");
+      t.completed = hecha;
+      t.completedAt = hecha ? Date.now() : null;
+      return { tarea: t.text, estado: hecha ? "hecha" : "pendiente" };
+    }),
+  },
+  {
+    name: "marcar_habito",
+    description: "Marca un hábito como cumplido en un día (por defecto hoy; el día empieza a las 5 AM), o lo desmarca con hecho=false. En un hábito de cantidad se pasa el valor. Los hábitos del Diario no se marcan: se cumplen escribiendo.",
+    inputSchema: { type: "object", required: ["habito"], properties: {
+      habito: { type: "string", description: "Nombre del hábito, o una parte que lo distinga." },
+      fecha: FECHA("hoy"),
+      hecho: { type: "boolean", description: "Por defecto true." },
+      valor: { type: "number", description: "Solo para hábitos de cantidad: cuánto llevas ese día." },
+    } },
+    run: (a: any) => escribir("habits_data", (doc) => {
+      const activos = (doc.habits || []).filter((h: any) => !h.archived);
+      const h: any = elegir(activos, (x: any) => x.title, a.habito, "el hábito");
+      if (h.source === "diary") throw new Error(`"${h.title}" se cumple escribiendo en el Diario; no se marca a mano.`);
+      const dia = valida(a.fecha) ? a.fecha : hoyClave();
+      if (dia > hoyClave()) throw new Error("ese día todavía no llegó");
+      h.logs = h.logs || {};
+      const previo = h.logs[dia] || {};
+      let hecho = a.hecho !== false;
+      const log: any = { ...previo, date: dia };
+      if (h.type === "numeric" && typeof a.valor === "number") {
+        log.value = a.valor;
+        hecho = a.valor >= Number(h.goal || 1);
+      }
+      log.completed = hecho;
+      if (hecho) delete log.status; // cumplido: ya no es descanso ni imprevisto
+      h.logs[dia] = log;
+      return { habito: h.title, fecha: dia, estado: hecho ? "hecho" : "pendiente",
+        ...(h.type === "numeric" ? { valor: log.value ?? 0, meta: h.goal } : {}),
+        ...(h.weeklyTarget ? { semana: `${semana(h, dia)}/${h.weeklyTarget}` } : {}),
+        estabilidad_del_dia: pct(estabilidad(activos, dia)) };
+    }),
+  },
+  {
+    name: "anotar_gasto",
+    description: "Anota un gasto real (por defecto hoy). La categoría se busca entre las que ya usas; si no se dice o no existe, va a Otros. El banco, si se dice, por su nombre. No toca presupuestos ni saldos de partida.",
+    inputSchema: { type: "object", required: ["monto"], properties: {
+      monto: { type: "number", description: "Cuánto, en positivo." },
+      categoria: { type: "string" },
+      nota: { type: "string", description: "Qué fue (opcional)." },
+      banco: { type: "string", description: "Nombre del banco o tarjeta (opcional)." },
+      fecha: FECHA("hoy"),
+    } },
+    run: (a: any) => escribir("finances_data", (doc) => {
+      const monto = Math.round(Math.abs(Number(a.monto)) * 100) / 100;
+      if (!monto || monto > 1_000_000) throw new Error("el monto debe ser un número positivo");
+      // El gasto va en el día de calendario, no en el de hábitos.
+      const dia = valida(a.fecha) ? a.fecha : new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date());
+      const conocidas = [...new Set([...Object.keys(doc.categoryBudgets || {}), ...(doc.realExpenses || []).map((g: any) => g.category),
+        ...(doc.events || []).filter((e: any) => e.type === "expense").map((e: any) => e.category)].filter(Boolean))] as string[];
+      let categoria = "📦 Otros";
+      if (a.categoria) {
+        const q = llano(a.categoria);
+        categoria = conocidas.find((c) => llano(c) === q) || conocidas.find((c) => llano(c).includes(q)) || String(a.categoria).trim();
+      }
+      const banco = a.banco ? elegir(doc.config?.accounts || [], (c: any) => c.name, a.banco, "el banco") : null;
+      const nota = String(a.nota || "").trim();
+      const gasto: any = { id: crypto.randomUUID().toUpperCase(), date: dia, amount: monto, category: categoria,
+        ...(nota ? { note: nota } : {}), ...(banco ? { account: (banco as any).id } : {}) };
+      doc.realExpenses = [...(doc.realExpenses || []), gasto];
+      return { anotado: monto, categoria, fecha: dia, banco: (banco as any)?.name ?? null, nota: nota || null };
+    }, true),
+  },
+];
+
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const ok = (id: unknown, result: unknown) => ({ jsonrpc: "2.0", id, result });
 const err = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
-async function manejar(msg: any) {
+async function manejar(msg: any, puedeEscribir: boolean) {
   const { id, method, params } = msg || {};
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.2.0" },
-      instructions: "Datos personales de Congruence (solo lectura). Responde en español neutro. " +
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.3.0" },
+      instructions: "Datos personales de Congruence. Responde en español neutro. " +
+        (puedeEscribir ? "Puedes añadir y completar tareas, marcar hábitos y anotar gastos: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
         "Las tareas pueden ser prioridad de la semana o del mes (campo prioridad_de), y los gastos llevan el banco del que salieron. " +
         "Un hábito marcado se_cumple_escribiendo_en_el_diario se cumple solo el día que hay una nota de verdad en el Diario, y cada nota " +
         "puede traer su aterrizaje (un paso, soltarlo, o una frase). Los pilares tienen punto A (dónde estás) y punto B (a dónde vas), y los hábitos pueden servir a uno. " +
@@ -349,9 +497,22 @@ async function manejar(msg: any) {
   }
   if (method === "ping") return ok(id, {});
   if (method === "tools/list") {
-    return ok(id, { tools: herramientas.map(({ run, ...t }) => ({ ...t, annotations: { readOnlyHint: true } })) });
+    return ok(id, { tools: [
+      ...herramientas.map(({ run, ...t }) => ({ ...t, annotations: { readOnlyHint: true } })),
+      ...(puedeEscribir ? escritura.map(({ run, ...t }) => ({ ...t, annotations: { readOnlyHint: false, destructiveHint: false } })) : []),
+    ] });
   }
   if (method === "tools/call") {
+    const w = escritura.find((t) => t.name === params?.name);
+    if (w) {
+      if (!puedeEscribir) return ok(id, { content: [{ type: "text", text: "Esta conexión es de solo lectura." }], isError: true });
+      try {
+        const data = await w.run(params?.arguments || {});
+        return ok(id, { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data ?? {} });
+      } catch (e) {
+        return ok(id, { content: [{ type: "text", text: "No se anotó nada: " + (e as Error).message }], isError: true });
+      }
+    }
     const h = herramientas.find((t) => t.name === params?.name);
     if (!h) return err(id, -32602, `Herramienta desconocida: ${params?.name}`);
     try {
@@ -379,15 +540,19 @@ Deno.serve(async (req) => {
   } catch (_) { es = false; }
   // 403 y no 401: un 401 hace que Claude intente un inicio de sesión OAuth que este conector no usa
   if (!es) return json({ error: "clave inválida o faltante" }, 403);
+  // Escribe la clave de Claude (encabezado o /c/); la de Grok (/g/) solo lee.
+  const puedeEscribir = !!clave || m[1] === "c";
   if (req.method === "GET") return new Response("Congruence · conector MCP (usa POST)", { status: 405, headers: { ...CORS, Allow: "POST" } });
   if (req.method === "DELETE") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ error: "método no permitido" }, 405);
   let body: any;
   try { body = await req.json(); } catch (_) { return json(err(null, -32700, "JSON inválido"), 400); }
   if (Array.isArray(body)) {
-    const res = (await Promise.all(body.map(manejar))).filter(Boolean);
+    // De a una: dos escrituras a la vez sobre la misma columna se pisarían.
+    const res: any[] = [];
+    for (const item of body) { const r = await manejar(item, puedeEscribir); if (r) res.push(r); }
     return res.length ? json(res) : new Response(null, { status: 202, headers: CORS });
   }
-  const r = await manejar(body);
+  const r = await manejar(body, puedeEscribir);
   return r ? json(r) : new Response(null, { status: 202, headers: CORS });
 });
