@@ -558,5 +558,35 @@ do {
     check(vuelta != nil && vuelta?.groupId == g, "al volver el texto, la tarea vuelve con su id y su grupo")
 }
 
+// MARK: - La bandeja del Notch
+
+do {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("cg-inbox-\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    let store = TaskStore(fileURL: base.appendingPathComponent("tasks.json"))
+    store.applyPage([PageLine(id: "t", kind: .title, text: "Hoy", style: .heading),
+                     PageLine(id: "a", kind: .task(done: false), text: "ya estaba")], known: [])
+    let dir = TaskInbox.folder(base: base)
+    func deja(_ nombre: String, _ json: String) {
+        try? json.data(using: .utf8)!.write(to: dir.appendingPathComponent(nombre + ".json"))
+    }
+    deja("001", #"{"action":"add","id":"n1","text":"desde el Notch","deadline":"2026-12-02"}"#)
+    deja("002", #"{"action":"add","id":"n1","text":"desde el Notch"}"#)
+    deja("003", #"{"action":"done","id":"a","done":true}"#)
+    deja("004", #"{"action":"done","id":"a","done":true}"#)
+    deja("005", "esto no es una orden")
+    TaskInbox.drain(into: store, base: base)
+    check(store.document.tasks.filter { $0.id == "n1" }.count == 1, "la tarea del Notch entra una sola vez aunque la orden se repita")
+    check(store.document.tasks.first { $0.id == "n1" }?.deadline == "2026-12-02", "con su fecha")
+    check(store.pageLines().last?.id == "n1", "y va al final de la página")
+    check(store.document.tasks.first { $0.id == "a" }?.completed == true, "marcar dos veces la deja hecha, no la devuelve")
+    check((try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.isEmpty == true, "la bandeja queda vacía, también de lo que no se entiende")
+    deja("006", #"{"action":"done","id":"n1","done":false}"#)
+    deja("007", #"{"action":"deadline","id":"n1"}"#)
+    TaskInbox.drain(into: store, base: base)
+    check(store.document.tasks.first { $0.id == "n1" }?.completed == false, "pendiente sigue pendiente")
+    check(store.document.tasks.first { $0.id == "n1" }?.deadline == nil, "quitar la fecha")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

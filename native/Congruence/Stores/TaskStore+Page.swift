@@ -167,4 +167,38 @@ extension TaskStore {
         guard doc != document else { return }
         replaceDocument(doc)
     }
+
+    // MARK: - Desde fuera de la app (el Notch)
+
+    /// Una tarea que llega de fuera con su id ya puesto: va al final de la
+    /// página. Repetir la misma orden no la duplica.
+    @discardableResult
+    func addFromOutside(id: String, text: String, deadline: String?) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !id.isEmpty, !document.tasks.contains(where: { $0.id == id }) else { return false }
+        var doc = document
+        var task = TodoTask(text: text, priority: .normal, deadline: deadline, groupId: nil)
+        task.id = id
+        var tasks = doc.tasks
+        tasks.append(task)
+        var titles = doc.titles
+        Self.renumber(pageLines().map(\.id) + [id], tasks: &tasks, titles: &titles)
+        doc.tasks = tasks
+        if titles != doc.titles { doc.titles = titles }
+        if doc.pageSince == nil { doc.pageSince = Date().timeIntervalSince1970 * 1000 }
+        replaceDocument(doc)
+        return true
+    }
+
+    /// Deja la tarea hecha o pendiente. Es el estado pedido, no "alternar":
+    /// la misma orden dos veces no la devuelve a como estaba.
+    func setDone(_ id: String, done: Bool) {
+        guard let t = document.tasks.first(where: { $0.id == id }), t.completed != done else { return }
+        toggleTask(id)
+    }
+
+    func setDeadline(_ id: String, deadline: String?) {
+        guard let t = document.tasks.first(where: { $0.id == id }), t.deadline != deadline else { return }
+        modify(id) { $0.deadline = deadline }
+    }
 }

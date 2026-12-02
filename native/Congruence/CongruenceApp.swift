@@ -82,8 +82,11 @@ struct CongruenceApp: App {
                 // la app se volvía a crear en cada redibujo (cada cambio de
                 // sección), el minuto nunca era un minuto.
                 .task {
+                    // Lo que el Notch pide (añadir o marcar una tarea) se aplica al momento.
+                    TaskInbox.watch(tasks)
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .seconds(60))
+                        TaskInbox.drain(into: tasks)
                         // Red de seguridad del cambio de día: si la Mac durmió
                         // justo en el corte, se nota a más tardar en un minuto.
                         DayClock.shared.check()
