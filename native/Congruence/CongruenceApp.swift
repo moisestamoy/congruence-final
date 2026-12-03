@@ -7,6 +7,7 @@ struct CongruenceApp: App {
     @State private var tasks: TaskStore
     @State private var pillars: PillarStore
     @State private var whoop: WhoopStore
+    @State private var bodyStore: BodyStore
     @State private var auth: AuthService
     @State private var sync: SyncService
 
@@ -19,6 +20,7 @@ struct CongruenceApp: App {
         let tasks = TaskStore()
         let pillars = PillarStore()
         let whoop = WhoopStore()
+        let bodyStore = BodyStore()
         // Los hábitos que se cumplen con el cuerpo se ponen al día cuando llega un dato nuevo.
         store.whoopDays = { [weak whoop] in whoop?.days ?? [:] }
         whoop.onChange = { [weak store] in store?.syncWhoop() }
@@ -43,9 +45,11 @@ struct CongruenceApp: App {
         _tasks = State(initialValue: tasks)
         _pillars = State(initialValue: pillars)
         _whoop = State(initialValue: whoop)
+        _bodyStore = State(initialValue: bodyStore)
         _auth = State(initialValue: auth)
         let sync = SyncService(habits: store, finances: finances, tasks: tasks, pillars: pillars, auth: auth)
         sync.whoop = whoop
+        sync.body = bodyStore
         _sync = State(initialValue: sync)
         // Después de enganchar la sincronización: si esto marca días del
         // Diario, el cambio queda anotado para subir. Antes corría primero y
@@ -64,6 +68,7 @@ struct CongruenceApp: App {
                 .environment(tasks)
                 .environment(pillars)
                 .environment(whoop)
+                .environment(bodyStore)
                 .environment(auth)
                 .environment(sync)
                 // El tema es siempre el del sistema: no se fija ninguno.

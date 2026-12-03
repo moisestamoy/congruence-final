@@ -44,9 +44,11 @@ struct BodyView: View {
                     recovery(e)
                     sleep(e)
                     training(e)
+                    BodyManualSection(built: built)
                     needle(e)
                 } else {
                     empty
+                    BodyManualSection(built: built)
                 }
             }
             .padding(isCompact ? 16 : 28)

@@ -746,5 +746,44 @@ do {
     check(WhoopRule.workout.met(paseo) == true, "caminata y carrera: sí")
 }
 
+// MARK: - Cuerpo, lo anotado a mano
+
+do {
+    var a = BodyDocument()
+    a.setWeight(80, on: "2026-12-01", at: 100)
+    a.setWeight(79, on: "2026-12-03", at: 100)
+    a.setFood(.init(protein: 140, note: " bien "), on: "2026-12-03", at: 100)
+    a.setMeasures(["cintura": 84, "inventada": 1], on: "2026-12-01", at: 100)
+    a.setGoal("weight", 75, at: 100)
+    check(a.weights.map(\.kg) == [80, 79] && a.weightGoal == 75, "los pesos salen en orden y el objetivo se guarda")
+    check(a.food(on: "2026-12-03") == .init(protein: 140, note: "bien") && a.food(on: "2026-12-02").isEmpty, "la comida del día, con la nota limpia")
+    check(a.measures.first?.values == ["cintura": 84], "solo las medidas conocidas")
+    check(a.smoothedWeight(on: "2026-12-03") == 79.5 && a.smoothedWeight(on: "2026-11-01") == nil, "la media de siete días")
+
+    // Otro dispositivo: corrige el peso del día 3 más tarde, borra el del día 1 antes y suma un día nuevo.
+    var b = BodyDocument()
+    b.setWeight(78.5, on: "2026-12-03", at: 200)
+    b.setWeight(nil, on: "2026-12-01", at: 50)
+    b.setWeight(78, on: "2026-12-04", at: 150)
+    b.raw["otraCosa"] = .string("se queda")
+    let m = BodyDocument.merged(local: a, remote: b)
+    check(m.weights.map(\.kg) == [80, 78.5, 78], "al mezclar gana la entrada más reciente: \(m.weights.map(\.kg))")
+    check(BodyDocument.merged(local: b, remote: a).weights == m.weights, "la mezcla da lo mismo en los dos sentidos")
+    check(m.food(on: "2026-12-03").protein == 140 && m.raw["otraCosa"] == .string("se queda"), "lo que solo tiene un lado se conserva")
+
+    var c = m
+    c.setWeight(nil, on: "2026-12-04", at: 300)
+    check(BodyDocument.merged(local: m, remote: c).weights.count == 2, "un borrado más nuevo también viaja")
+    check(BodyDocument(json: m.json) == m, "ida y vuelta por JSON")
+
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cg-body-\(UUID().uuidString).json")
+    let s = BodyStore(fileURL: url)
+    var avisos = 0
+    s.onLocalChange = { avisos += 1 }
+    s.setWeight(81.2, on: "2026-12-03")
+    s.adoptRemote(BodyDocument.merged(local: s.document, remote: b))
+    check(avisos == 1 && s.document.weights.count == 2, "anotar avisa para subir; lo que llega de la nube, no")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

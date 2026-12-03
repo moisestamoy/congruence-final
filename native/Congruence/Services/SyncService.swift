@@ -69,6 +69,28 @@ final class SyncService {
     private let pillars: PillarStore
     /// Opcional: quien arma la app lo engancha después de crear el servicio.
     var whoop: WhoopStore?
+    /// Peso, medidas y alimentación: viajan en `stats_data.body`.
+    var body: BodyStore? {
+        didSet { body?.onLocalChange = { [weak self] in Self.onMain { self?.bodyChanged() } } }
+    }
+    private var bodyPending: Bool {
+        get { defaults.bool(forKey: "sync.body.pending") }
+        set { defaults.set(newValue, forKey: "sync.body.pending") }
+    }
+    private func bodyChanged() {
+        guard auth.isSignedIn else { return }
+        bodyPending = true
+        schedulePush()
+    }
+    /// Mezcla lo de la nube con lo de acá, entrada por entrada. Si acá hay
+    /// algo que la nube no tiene, queda pendiente de subir.
+    private func applyBody(_ stats: [String: JSONValue]?) {
+        guard let body else { return }
+        let remote = BodyDocument(json: stats?["body"]) ?? .empty
+        let merged = BodyDocument.merged(local: body.document, remote: remote)
+        body.adoptRemote(merged)
+        if merged != remote { bodyPending = true }
+    }
     private let auth: AuthService
 
     private var hasPulled = false
@@ -340,10 +362,11 @@ final class SyncService {
             applyFinances(row, force: force)
             applyTasks(row, force: force)
             applyPillars(row, force: force)
+            applyBody(row.stats)
             // WHOOP llega dentro de `stats_data`; la app sólo lo lee.
             whoop?.adopt(row.stats?["whoop"])
 
-            if habitsPending || financesPending || tasksPending || pillarsPending {
+            if habitsPending || financesPending || tasksPending || pillarsPending || bodyPending {
                 await push()
             } else {
                 markSynced()
@@ -456,7 +479,7 @@ final class SyncService {
 
     private func push() async {
         guard auth.isSignedIn, hasPulled,
-              habitsPending || financesPending || tasksPending || pillarsPending, !isPushing else { return }
+              habitsPending || financesPending || tasksPending || pillarsPending || bodyPending, !isPushing else { return }
         isPushing = true
         defer { isPushing = false }
         status = .syncing
@@ -467,7 +490,8 @@ final class SyncService {
         let sendFinances = financesPending && !finances.isUntrusted
         let sendTasks = tasksPending && !tasks.isUntrusted
         let sendPillars = pillarsPending && !pillars.isUntrusted
-        guard sendHabits || sendFinances || sendTasks || sendPillars else {
+        let sendBody = bodyPending && body != nil
+        guard sendHabits || sendFinances || sendTasks || sendPillars || sendBody else {
             markSynced()
             return
         }
@@ -477,6 +501,8 @@ final class SyncService {
         var tasksDoc = tasksBefore
         let pillarsBefore = pillars.document
         var pillarsDoc = pillarsBefore
+        let bodyBefore = self.body?.document
+        var bodyDoc = bodyBefore
 
         do {
             var body: [String: JSONValue] = [:]
@@ -505,15 +531,22 @@ final class SyncService {
                 }
             }
 
-            if sendPillars {
-                // Releer `stats_data` justo antes de escribir: los `checkIns` y
-                // lo que la web guarde ahí se conservan tal cual, y los cierres
-                // y revisiones de otro dispositivo se suman a los de acá.
+            if sendPillars || sendBody {
+                // Releer `stats_data` justo antes de escribir: los `checkIns`,
+                // WHOOP y lo que la web guarde ahí se conservan tal cual, y los
+                // cierres y revisiones de otro dispositivo se suman a los de acá.
                 var stats = try await fetchRow(columns: "stats_data")?.stats ?? [:]
-                if let remote = Self.pillars(in: stats) {
-                    pillarsDoc = PillarsDocument.merged(local: pillarsDoc, remote: remote)
+                if sendPillars {
+                    if let remote = Self.pillars(in: stats) {
+                        pillarsDoc = PillarsDocument.merged(local: pillarsDoc, remote: remote)
+                    }
+                    stats["pillars"] = try Self.jsonValue(pillarsDoc)
                 }
-                stats["pillars"] = try Self.jsonValue(pillarsDoc)
+                if sendBody, let local = bodyDoc {
+                    let merged = BodyDocument.merged(local: local, remote: BodyDocument(json: stats["body"]) ?? .empty)
+                    bodyDoc = merged
+                    stats["body"] = merged.json
+                }
                 body["stats_data"] = .object(stats)
             }
 
@@ -567,6 +600,11 @@ final class SyncService {
                     pillarsPending = false
                 }
             }
+            if sendBody, let bodyDoc, self.body?.document == bodyBefore {
+                // Si anotaste algo mientras subía, eso queda pendiente.
+                self.body?.adoptRemote(bodyDoc)
+                bodyPending = false
+            }
             if sendFinances {
                 // Si editaste algo mientras subía, eso queda pendiente y no se pisa.
                 if finances.document == financesBefore {
@@ -577,7 +615,7 @@ final class SyncService {
                 financesLocalEditAt = stamp.timeIntervalSince1970 * 1000
             }
             markSynced()
-            if habitsPending || financesPending || tasksPending || pillarsPending { schedulePush() }
+            if habitsPending || financesPending || tasksPending || pillarsPending || bodyPending { schedulePush() }
         } catch {
             markFailed(error)
         }
