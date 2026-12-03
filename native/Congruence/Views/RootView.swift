@@ -100,6 +100,7 @@ struct RootView: View {
             case .finances: FinancesView()
             case .tasks:    TasksView()
             case .diary:    DiaryView()
+            case .body:     BodyView()
             case .stats:    StatsView()
             case .settings: SettingsView(onLogin: { isLoggingIn = true })
             }

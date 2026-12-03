@@ -256,7 +256,7 @@ struct BodyEngine {
             "functional-fitness": "Funcional", "functional_fitness": "Funcional", "hiit": "HIIT",
             "running": "Correr", "walking": "Caminar", "cycling": "Bici", "swimming": "Nadar",
             "soccer": "Fútbol", "padel": "Pádel", "tennis": "Tenis", "yoga": "Yoga", "boxing": "Boxeo",
-            "activity": "Actividad", "hiking-rucking": "Senderismo", "basketball": "Básquet",
+            "activity": "Actividad", "stairmaster": "Escaladora", "spin": "Spinning", "ultimate": "Ultimate", "hiking-rucking": "Senderismo", "basketball": "Básquet",
         ]
         let k = raw.lowercased()
         if let n = conocidos[k] { return n }

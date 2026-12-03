@@ -80,7 +80,9 @@ struct WhoopReading: Equatable {
 
     /// "6,3 h"
     static func hours(_ h: Double) -> String {
-        String(format: "%.1f", h).replacingOccurrences(of: ".", with: ",") + " h"
+        // "6 h", no "6,0 h".
+        let t = String(format: "%.1f", h)
+        return (t.hasSuffix(".0") ? String(t.dropLast(2)) : t.replacingOccurrences(of: ".", with: ",")) + " h"
     }
 
     /// "1 h 10 min", "40 min"

@@ -18,6 +18,7 @@ struct TodayView: View {
     @Environment(HabitStore.self) private var store
     @Environment(TaskStore.self) private var tasks
     @Environment(WhoopStore.self) private var whoop
+    @AppStorage("section") private var sectionRaw = AppSection.habits.rawValue
     @Environment(\.isCompact) private var isCompact
     /// El día en que ya se ofreció escribir al cerrar. Una vez por día y
     /// basta: un aviso que insiste deja de ser una señal y pasa a ser ruido.
@@ -179,7 +180,7 @@ struct TodayView: View {
                     // En vista dividida el panel respira más; en central se
                     // mantiene angosto para no comerle lugar al anillo.
                     VStack(spacing: 16) {
-                        if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
+                        if let lectura = cuerpo { bodyButton(lectura) }
                         habitsColumn(maxListHeight: max(180, geo.size.height - 260 - (cuerpo == nil ? 0 : 150)))
                     }
                     .frame(width: habitsW)
@@ -198,7 +199,7 @@ struct TodayView: View {
                         VStack(spacing: 24) {
                             ringHero(size: ringDiameter(width: w - 40, height: 560))
                                 .frame(height: 560)
-                            if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
+                            if let lectura = cuerpo { bodyButton(lectura) }
                             habitsColumn(maxListHeight: 4000)
                             leftColumn
                         }
@@ -234,7 +235,7 @@ struct TodayView: View {
                         .onTapGesture { openPillars() }
                         .accessibilityLabel("Tus pilares")
                         .accessibilityAddTraits(.isButton)
-                    if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
+                    if let lectura = cuerpo { bodyButton(lectura) }
                     habitsColumn(maxListHeight: 4000)
                     leftColumn
                 }
@@ -323,6 +324,15 @@ struct TodayView: View {
                 .padding(.bottom, 8)
             }
         }
+    }
+
+    /// La tarjeta del cuerpo es la puerta a la página Cuerpo.
+    private func bodyButton(_ lectura: WhoopReading) -> some View {
+        Button { sectionRaw = AppSection.body.rawValue } label: {
+            BodyCard(reading: lectura, isToday: isToday).hoverHighlight(Radius.card)
+        }
+        .buttonStyle(.pressable)
+        .accessibilityHint("Abre Cuerpo")
     }
 
     // MARK: - Columna izquierda
@@ -942,7 +952,7 @@ extension TodayView {
                 .accessibilityHint("Abre tus pilares")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, -6)
-                if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
+                if let lectura = cuerpo { bodyButton(lectura) }
                 habitCards
                 quoteText.padding(.top, 10)
                 HStack {

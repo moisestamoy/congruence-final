@@ -80,7 +80,7 @@ extension EnvironmentValues {
 
 extension AppSection {
     /// Si en esta sección hay algo que crear con el +.
-    var hasPlus: Bool { self != .stats && self != .settings }
+    var hasPlus: Bool { self != .stats && self != .body && self != .settings }
 }
 
 /// La barra de abajo del iPhone, a la manera de Bevel: una cápsula de vidrio
@@ -266,7 +266,7 @@ struct PhoneTabBar: View {
         case .finances: return "Nuevo movimiento"
         case .tasks:    return "Nueva tarea"
         case .diary:    return "Escribir en el diario"
-        case .stats, .settings: return ""
+        case .body, .stats, .settings: return ""
         }
     }
 
