@@ -6,8 +6,9 @@
 // Los datos quedan en user_data.stats_data.whoop, que la app conserva al subir sus pilares.
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const CID = Deno.env.get("WHOOP_CLIENT_ID") ?? "";
-const SEC = Deno.env.get("WHOOP_CLIENT_SECRET") ?? "";
+// Recortados: al pegarlos en el panel suele colarse un espacio o un salto de línea.
+const CID = (Deno.env.get("WHOOP_CLIENT_ID") ?? "").trim();
+const SEC = (Deno.env.get("WHOOP_CLIENT_SECRET") ?? "").trim();
 const DUENO = "c4e734ed-ffce-41bb-befd-4b9092a7ad51";
 const REDIRECT = `${SB_URL}/functions/v1/whoop-callback`;
 const WHOOP = "https://api.prod.whoop.com";
