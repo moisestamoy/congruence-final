@@ -388,6 +388,42 @@ const herramientas: any[] = [
           pulso_reposo: prom("pulso_reposo"), esfuerzo: prom("esfuerzo") } };
     },
   },
+  {
+    name: "cuerpo",
+    description: "Lo que anota a mano en la página Cuerpo: peso (cada pesada, la media de 7 días y cuánto cambió en 7 y 30 días, con su objetivo), medidas corporales en cm (la última frente a la anterior) y alimentación (gramos de proteína y nota por día, con su objetivo). Para recuperación, sueño y entrenamientos usa whoop.",
+    inputSchema: { type: "object", properties: { dias: { type: "number", description: "Cuántos días de pesadas y comidas (1–180, por defecto 30)." } } },
+    run: (d: any, a: any) => {
+      const b = d.stats_data?.body || {};
+      const n = Math.min(180, Math.max(1, Number(a.dias) || 30));
+      const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date());
+      const desde = sumar(hoy, -(n - 1));
+      const vivos = (g: string) => Object.entries(b[g] || {}).filter(([, e]: any) => e && e.deleted !== true).sort(([x], [y]) => x < y ? -1 : 1) as [string, any][];
+      const r1 = (x: number) => Math.round(x * 10) / 10;
+      const pesos = vivos("weights").filter(([, e]) => typeof e.kg === "number").map(([k, e]) => ({ fecha: k, kg: e.kg as number }));
+      const media = (dia: string) => {
+        const v = pesos.filter((p) => p.fecha >= sumar(dia, -6) && p.fecha <= dia).map((p) => p.kg);
+        return v.length ? v.reduce((s2, x) => s2 + x, 0) / v.length : null;
+      };
+      const cambio = (dia: string, atras: number) => {
+        const ahora = media(dia), antes = media(sumar(dia, -atras));
+        return ahora === null || antes === null ? null : r1(ahora - antes);
+      };
+      const ultimo = pesos.at(-1);
+      const meta = (k: string) => { const g = b.goals?.[k]; return g && g.deleted !== true && typeof g.value === "number" ? g.value : null; };
+      const medidas = vivos("measures").map(([k, e]) => {
+        const { at: _at, deleted: _d, ...valores } = e; return { fecha: k, ...valores };
+      });
+      const comida = vivos("food").filter(([k]) => k >= desde).map(([k, e]) => ({ fecha: k, proteina_g: e.protein ?? null, nota: e.note ?? null })).reverse();
+      if (!pesos.length && !medidas.length && !comida.length) return { aviso: "Todavía no anotó peso, medidas ni comida en Cuerpo." };
+      return {
+        peso: ultimo ? { ultimo_kg: ultimo.kg, fecha: ultimo.fecha, media_7_dias: r1(media(ultimo.fecha)!),
+          cambio_7_dias: cambio(ultimo.fecha, 7), cambio_30_dias: cambio(ultimo.fecha, 30), objetivo_kg: meta("weight"),
+          pesadas: pesos.filter((p) => p.fecha >= desde).reverse() } : { aviso: "Sin pesadas todavía.", objetivo_kg: meta("weight") },
+        medidas_cm: { ultima: medidas.at(-1) ?? null, anterior: medidas.at(-2) ?? null },
+        alimentacion: { objetivo_proteina_g: meta("protein"), dias: comida },
+      };
+    },
+  },
 ];
 
 // ── Escribir (solo con la clave de Claude) ──
@@ -497,6 +533,27 @@ const escritura: any[] = [
       return { anotado: monto, categoria, fecha: dia, banco: (banco as any)?.name ?? null, nota: nota || null };
     }, true),
   },
+  {
+    name: "anotar_peso",
+    description: "Anota el peso corporal de un día (por defecto hoy), en kilos. Si ese día ya tenía un peso, lo corrige. Aparece en la página Cuerpo.",
+    inputSchema: { type: "object", required: ["kg"], properties: {
+      kg: { type: "number", description: "Peso en kilos, por ejemplo 78.4." },
+      fecha: FECHA("hoy"),
+    } },
+    run: (a: any) => escribir("stats_data", (doc) => {
+      const kg = Math.round(Number(a.kg) * 10) / 10;
+      if (!(kg >= 30 && kg <= 300)) throw new Error("el peso debe estar en kilos, entre 30 y 300");
+      const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: zona }).format(new Date());
+      const dia = valida(a.fecha) ? a.fecha : hoy;
+      if (dia > hoy) throw new Error("ese día todavía no llegó");
+      doc.body = doc.body || {};
+      doc.body.weights = doc.body.weights || {};
+      const previo = doc.body.weights[dia];
+      // `at` decide qué versión gana cuando la app mezcla lo suyo con esto.
+      doc.body.weights[dia] = { kg, at: Date.now() };
+      return { anotado_kg: kg, fecha: dia, ...(previo && previo.deleted !== true && typeof previo.kg === "number" ? { antes_kg: previo.kg } : {}) };
+    }),
+  },
 ];
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE" };
@@ -509,14 +566,15 @@ async function manejar(msg: any, puedeEscribir: boolean) {
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.4.0" },
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.5.0" },
       instructions: "Datos personales de Congruence. Responde en español neutro. " +
-        (puedeEscribir ? "Puedes añadir y completar tareas, marcar hábitos y anotar gastos: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
+        (puedeEscribir ? "Puedes añadir y completar tareas, marcar hábitos, anotar gastos y anotar el peso: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
         "Las tareas pueden ser prioridad de la semana o del mes (campo prioridad_de), y los gastos llevan el banco del que salieron. " +
         "Un hábito marcado se_cumple_escribiendo_en_el_diario se cumple solo el día que hay una nota de verdad en el Diario, y cada nota " +
         "puede traer su aterrizaje (un paso, soltarlo, o una frase). Los pilares tienen punto A (dónde estás) y punto B (a dónde vas), y los hábitos pueden servir a uno. " +
         "Finanzas cuenta desde ciclo_empieza: antes de ese mes nada cuenta. " +
         "La herramienta whoop trae recuperación, sueño, VFC y esfuerzo de su pulsera WHOOP; el esfuerzo del día en curso todavía está subiendo. " +
+        "La herramienta cuerpo trae lo que anota a mano: peso, medidas y proteína; en el peso manda la media de 7 días, no una pesada suelta. " +
         "Estabilidad = % de hábitos cumplidos del día; los días en pausa (descanso o imprevisto) no cuentan, y un hábito semanal " +
         "que ya cumplió su mínimo sale del cálculo. El día empieza a las 5 AM. Racha = días seguidos con algo cumplido." });
   }
