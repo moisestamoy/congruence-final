@@ -588,5 +588,71 @@ do {
     check(store.document.tasks.first { $0.id == "n1" }?.deadline == nil, "quitar la fecha")
 }
 
+// MARK: - WHOOP
+
+do {
+    let json: JSONValue = .object(["updatedAt": .string("2026-12-03T15:42:42.050Z"), "days": .object([
+        "2026-12-01": .object(["recovery": .number(43), "sleepHours": .number(6.4), "strain": .number(14.6),
+                               "bedtime": .string("2026-12-01T02:19:40.490Z"), "wake": .string("2026-12-01T09:39:41.070Z"),
+                               "workouts": .array([.object(["sport": .string("running"), "minutes": .number(42), "strain": .number(9.1)])])]),
+        "2026-12-02": .object(["recovery": .number(38), "sleepHours": .number(7.2), "strain": .number(11.7),
+                               "bedtime": .string("2026-12-02T02:58:13.050Z")]),
+        "2026-12-03": .object(["recovery": .number(57), "sleepHours": .number(6.3)]),
+    ])])
+    let dias = WhoopDay.days(in: json)
+    check(dias.count == 3 && dias["2026-12-01"]?.recovery == 43 && dias["2026-12-01"]?.workouts.first?.minutes == 42, "los días de WHOOP se leen")
+    check(dias["2026-12-01"]?.bedtime != nil && dias["2026-12-03"]?.bedtime == nil, "las fechas con milisegundos se entienden")
+    check(WhoopDay.days(in: nil).isEmpty && WhoopDay.days(in: .string("x")).isEmpty, "sin datos no se rompe")
+
+    let salta = TimeZone(identifier: "America/Argentina/Salta")!
+    check(WhoopRule.sleep(hours: 7).met(dias["2026-12-02"]!) == true, "dormir 7,2 h cumple 7")
+    check(WhoopRule.sleep(hours: 7).met(dias["2026-12-01"]!) == false, "dormir 6,4 h no cumple 7")
+    check(WhoopRule.sleep(hours: 7).met(WhoopDay()) == nil, "sin dato de sueño no se decide")
+    // 02:19 UTC son las 23:19 en Salta; 02:58 UTC, las 23:58.
+    check(WhoopRule.bedtime(minutes: 23 * 60 + 30).met(dias["2026-12-01"]!, timeZone: salta) == true, "acostarse 23:19 cumple antes de 23:30")
+    check(WhoopRule.bedtime(minutes: 23 * 60 + 30).met(dias["2026-12-02"]!, timeZone: salta) == false, "acostarse 23:58 no cumple 23:30")
+    check(WhoopRule.bedtime(minutes: 30).met(dias["2026-12-02"]!, timeZone: salta) == true, "un límite de madrugada (00:30) deja pasar las 23:58")
+    check(WhoopRule.bedtime(minutes: 23 * 60).met(dias["2026-12-01"]!, timeZone: TimeZone(identifier: "UTC")!) == false, "acostarse a las 02:19 no cumple antes de 23:00")
+    check(WhoopRule.workout.met(dias["2026-12-01"]!) == true, "día con entrenamiento")
+    check(WhoopRule.workout.met(dias["2026-12-02"]!) == false, "día puntuado sin entrenamiento")
+    check(WhoopRule.workout.met(dias["2026-12-03"]!) == nil, "día en curso sin esfuerzo: todavía no se sabe")
+    check(WhoopRule.minutes(from: "23:30") == 1410 && WhoopRule.minutes(from: "7") == 420 && WhoopRule.minutes(from: "25:00") == nil, "leer una hora escrita")
+
+    // Hábitos que se marcan solos.
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cg-whoop-\(UUID().uuidString).json")
+    let s = HabitStore(fileURL: url)
+    var sueno = Habit(id: "s", title: "DORMIR", subtitle: nil, type: .boolean, goal: 1, unit: nil, color: "#fff", icon: "😴",
+                      identityAxis: .physical, logs: [:], isDemo: false)
+    sueno.setWhoop(.sleep(hours: 7), since: "2026-12-02")
+    check(sueno.whoopRule == .sleep(hours: 7) && sueno.whoopSince == "2026-12-02", "la regla se guarda en el hábito")
+    s.add(sueno)
+    var actual = dias
+    s.whoopDays = { actual }
+    s.syncWhoop()
+    func marca(_ d: String) -> HabitLog? { s.document.habits.first { $0.id == "s" }?.logs[d] }
+    check(marca("2026-12-02")?.completed == true && marca("2026-12-02")?.extras["auto"]?.stringValue == "whoop", "el día que dormiste 7 h queda marcado solo")
+    check(marca("2026-12-03") == nil, "el que no, no")
+    check(marca("2026-12-01") == nil, "y lo anterior al día en que creaste el hábito no fabrica historial")
+    // El dato cambia: WHOOP corrige el sueño.
+    actual["2026-12-02"]?.sleepHours = 6.8
+    s.syncWhoop()
+    check(marca("2026-12-02") == nil, "si el dato deja de cumplir, la marca automática se va")
+    // Una marca a mano no se toca.
+    s.toggle("s", on: "2026-12-03")
+    actual["2026-12-03"]?.sleepHours = 5
+    s.syncWhoop()
+    check(marca("2026-12-03")?.completed == true, "lo marcado a mano se respeta aunque WHOOP diga que no")
+    // Editar no pierde la regla ni mueve el día de inicio.
+    var editado = s.document.habits.first { $0.id == "s" }!
+    editado.setWhoop(.sleep(hours: 6), since: "2026-12-09")
+    s.update(editado)
+    let tras = s.document.habits.first { $0.id == "s" }!
+    check(tras.whoopRule == .sleep(hours: 6) && tras.whoopSince == "2026-12-02", "editar cambia la regla y conserva desde cuándo cuenta")
+    check(marca("2026-12-02")?.completed == true, "con el mínimo en 6 h, el día de 6,8 h vuelve a contar")
+    editado.setWhoop(nil, since: "x")
+    s.update(editado)
+    check(s.document.habits.first { $0.id == "s" }?.isWhoop == false, "quitar WHOOP lo deja como hábito normal")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

@@ -56,16 +56,34 @@ async function token(): Promise<string> {
   return pideToken({ grant_type: "refresh_token", refresh_token: f.refresh_token, scope: "offline" });
 }
 
-async function lee(tk: string, ruta: string): Promise<any[]> {
-  const r = await fetch(`${WHOOP}/developer/v2/${ruta}?limit=14`, { headers: { Authorization: `Bearer ${tk}` } });
-  if (!r.ok) throw new Error(`WHOOP ${ruta} (${r.status}): ${(await r.text()).slice(0, 160)}`);
-  return (await r.json())?.records ?? [];
+/** Una página (lo de cada hora) o, con `desde`, todas las páginas hasta esa fecha (la primera vez). */
+async function lee(tk: string, ruta: string, desde?: string): Promise<any[]> {
+  const out: any[] = [];
+  let sigue = "";
+  for (let p = 0; p < (desde ? 12 : 1); p++) {
+    const u = new URL(`${WHOOP}/developer/v2/${ruta}`);
+    u.searchParams.set("limit", "25");
+    if (desde) u.searchParams.set("start", desde);
+    if (sigue) u.searchParams.set("nextToken", sigue);
+    const r = await fetch(u.toString(), { headers: { Authorization: `Bearer ${tk}` } });
+    if (!r.ok) throw new Error(`WHOOP ${ruta} (${r.status}): ${(await r.text()).slice(0, 160)}`);
+    const d = await r.json();
+    out.push(...(d?.records ?? []));
+    sigue = d?.next_token || "";
+    if (!sigue) break;
+  }
+  return out;
 }
 const r1 = (n: unknown) => (typeof n === "number" && isFinite(n) ? Math.round(n * 10) / 10 : null);
 
-async function sincroniza() {
+async function sincroniza(diasAtras = 0) {
   const tk = await token();
-  const [rec, sue, cic] = await Promise.all([lee(tk, "recovery"), lee(tk, "activity/sleep"), lee(tk, "cycle")]);
+  const desde = diasAtras > 0 ? new Date(Date.now() - diasAtras * 86_400_000).toISOString() : undefined;
+  const [rec, sue, cic, ent] = await Promise.all([
+    lee(tk, "recovery", desde), lee(tk, "activity/sleep", desde), lee(tk, "cycle", desde),
+    // Los entrenamientos son un extra: si fallan, lo demás se guarda igual.
+    lee(tk, "activity/workout", desde).catch(() => [] as any[]),
+  ]);
   const filas = await rest(`user_data?id=eq.${DUENO}&select=stats_data,tz`);
   const tz = filas?.[0]?.tz || "Europe/Lisbon";
   const dia = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(iso));
@@ -98,7 +116,17 @@ async function sincroniza() {
     if (!c.start || c.score_state !== "SCORED") continue;
     pon(dia(c.start), { strain: r1(c.score?.strain) });
   }
-  const claves = Object.keys(dias).sort().slice(-60);
+  const porDia: Record<string, any[]> = {};
+  for (const w of ent) {
+    if (!w.start || !w.end) continue;
+    (porDia[dia(w.start)] ??= []).push({
+      sport: String(w.sport_name ?? w.sport_id ?? ""),
+      minutes: r1((new Date(w.end).getTime() - new Date(w.start).getTime()) / 60_000),
+      strain: r1(w.score?.strain),
+    });
+  }
+  for (const k of Object.keys(porDia)) pon(k, { workouts: porDia[k] });
+  const claves = Object.keys(dias).sort().slice(-120);
   stats.whoop = { updatedAt: new Date().toISOString(), days: Object.fromEntries(claves.map((k) => [k, dias[k]])) };
   await rest(`user_data?id=eq.${DUENO}`, { method: "PATCH", body: JSON.stringify({ stats_data: stats }) });
   await guarda({ last_sync: new Date().toISOString(), last_error: null });
@@ -118,7 +146,9 @@ Deno.serve(async (req) => {
     if (q.get("sync")) {
       const f = await fila();
       if (!f || q.get("sync") !== f.sync_key) return json({ error: "clave inválida" }, 403);
-      try { return json({ ok: true, dias: await sincroniza() }); }
+      // ?dias=90 trae historia (se usa una vez); sin eso, lo reciente.
+      const atras = Math.min(120, Math.max(0, Number(q.get("dias")) || 0));
+      try { return json({ ok: true, dias: await sincroniza(atras) }); }
       catch (e) { await guarda({ last_error: String((e as Error).message).slice(0, 300) }); return json({ ok: false }, 502); }
     }
     if (!CID || !SEC) return pagina("Falta un paso", "Todavía no están los secretos WHOOP_CLIENT_ID y WHOOP_CLIENT_SECRET en Supabase.", 503);
@@ -137,7 +167,7 @@ Deno.serve(async (req) => {
       await pideToken({ grant_type: "authorization_code", code: q.get("code")!, redirect_uri: REDIRECT });
       await guarda({ state: null, state_expires: null });
       let dias = 0;
-      try { dias = await sincroniza(); } catch (e) { await guarda({ last_error: String((e as Error).message).slice(0, 300) }); }
+      try { dias = await sincroniza(90); } catch (e) { await guarda({ last_error: String((e as Error).message).slice(0, 300) }); }
       return pagina("WHOOP conectado", dias ? `Listo. Ya llegaron ${dias} días de datos a Congruence. Puedes cerrar esta pestaña.` : "Quedó autorizado, pero la primera lectura falló; se reintenta sola cada hora. Puedes cerrar esta pestaña.");
     }
     return pagina("WHOOP · Congruence", "Nada que hacer aquí.");

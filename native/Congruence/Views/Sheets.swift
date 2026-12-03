@@ -35,6 +35,10 @@ struct HabitEditorSheet: View {
     @State private var weeklyTarget: Int?
     @State private var pillar: PillarId?
     @State private var isDiary = false
+    /// Se cumple con WHOOP: qué regla, y sus valores mientras se escriben.
+    @State private var whoopKind: String?
+    @State private var whoopHours = "7"
+    @State private var whoopBedtime = "23:30"
     @State private var confirmingDelete = false
 
     init(existing: Habit? = nil,
@@ -55,6 +59,17 @@ struct HabitEditorSheet: View {
         _weeklyTarget = State(initialValue: existing?.weeklyTarget)
         _pillar = State(initialValue: existing?.pillar ?? initialPillar)
         _isDiary = State(initialValue: existing?.isDiary ?? false)
+        switch existing?.whoopRule {
+        case .sleep(let h)?:
+            _whoopKind = State(initialValue: "sleep")
+            _whoopHours = State(initialValue: h == h.rounded() ? String(Int(h)) : String(h))
+        case .bedtime(let m)?:
+            _whoopKind = State(initialValue: "bedtime")
+            _whoopBedtime = State(initialValue: WhoopRule.text(minutes: m))
+        case .workout?:
+            _whoopKind = State(initialValue: "workout")
+        case nil: break
+        }
     }
 
     private var trimmed: String {
@@ -227,19 +242,56 @@ struct HabitEditorSheet: View {
 
                 section("Cómo se cumple") {
                     HStack(spacing: 8) {
-                        Chip(label: "Sí o no", isSelected: !isNumeric && !isDiary, tint: tint) {
+                        Chip(label: "Sí o no", isSelected: !isNumeric && !isDiary && whoopKind == nil, tint: tint) {
                             isNumeric = false
                             isDiary = false
+                            whoopKind = nil
                         }
-                        Chip(label: "Una cantidad", isSelected: isNumeric && !isDiary, tint: tint) {
+                        Chip(label: "Una cantidad", isSelected: isNumeric && !isDiary && whoopKind == nil, tint: tint) {
                             isNumeric = true
                             isDiary = false
+                            whoopKind = nil
                         }
                         Chip(label: "Al escribir en el Diario", isSelected: isDiary, tint: tint) {
                             isDiary = true
                             isNumeric = false
+                            whoopKind = nil
                         }
                         Spacer()
+                    }
+                    HStack(spacing: 8) {
+                        Chip(label: "Con WHOOP", isSelected: whoopKind != nil, tint: tint) {
+                            if whoopKind == nil { whoopKind = "sleep" }
+                            isDiary = false
+                            isNumeric = false
+                        }
+                        Spacer()
+                    }
+                    if let kind = whoopKind {
+                        HStack(spacing: 8) {
+                            Chip(label: "Sueño", isSelected: kind == "sleep", tint: tint) { whoopKind = "sleep" }
+                            Chip(label: "Hora de acostarte", isSelected: kind == "bedtime", tint: tint) { whoopKind = "bedtime" }
+                            Chip(label: "Entrenamiento", isSelected: kind == "workout", tint: tint) { whoopKind = "workout" }
+                            Spacer()
+                        }
+                        if kind == "sleep" {
+                            HStack(spacing: 8) {
+                                Text("Dormir al menos").font(.system(size: 12)).foregroundStyle(Palette.textMuted)
+                                DarkField(placeholder: "7", text: $whoopHours, width: 64, kind: .amount)
+                                Text("horas").font(.system(size: 12)).foregroundStyle(Palette.textMuted)
+                                Spacer()
+                            }
+                        } else if kind == "bedtime" {
+                            HStack(spacing: 8) {
+                                Text("Acostarte antes de las").font(.system(size: 12)).foregroundStyle(Palette.textMuted)
+                                DarkField(placeholder: "23:30", text: $whoopBedtime, width: 80)
+                                Spacer()
+                            }
+                        }
+                        Text("Se marca solo con lo que mide tu WHOOP, hasta una hora después de que lo calcule. También puedes marcarlo a mano.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Palette.textFaint)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if isDiary {
                         Text("Se cumple solo el día que escribes una nota en el Diario. No se marca a mano: tocarlo te lleva a escribir.")
@@ -313,6 +365,16 @@ struct HabitEditorSheet: View {
         habit.weeklyTarget = weeklyTarget
         habit.pillar = pillar
         habit.setDiary(isDiary, since: HabitDay.key(HabitDay.current()))
+        let regla: WhoopRule?
+        switch whoopKind {
+        case "sleep":   regla = .sleep(hours: Double(whoopHours.replacingOccurrences(of: ",", with: ".")) ?? 7)
+        case "bedtime": regla = .bedtime(minutes: WhoopRule.minutes(from: whoopBedtime) ?? 1410)
+        case "workout": regla = .workout
+        default:        regla = nil
+        }
+        // Al editar, el día desde el que cuenta no se mueve.
+        if let desde = existing?.whoopSince, regla != nil { habit.extras["whoopSince"] = .string(desde) }
+        habit.setWhoop(regla, since: HabitDay.key(HabitDay.current()))
         onSave(habit)
         dismiss()
     }

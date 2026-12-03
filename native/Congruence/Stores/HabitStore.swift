@@ -27,6 +27,8 @@ final class HabitStore {
     /// Los días que tienen una nota de verdad en el Diario. Lo da la app al
     /// arrancar; el hábito del diario se cumple con esto.
     @ObservationIgnored var diaryDays: (() -> Set<String>)?
+    /// Lo que midió WHOOP, por día: de ahí salen los hábitos que se cumplen con el cuerpo.
+    @ObservationIgnored var whoopDays: (() -> [String: WhoopDay])?
     /// Se llama cuando cambian las marcas, vengan de acá, de un widget o de
     /// la nube. El recordatorio del día se engancha acá: antes sólo se quitaba
     /// con la pantalla de Hábitos abierta.
@@ -220,6 +222,7 @@ final class HabitStore {
         document.habits.append(habit)
         commit()
         syncDiary()
+        syncWhoop()
     }
 
     var diaryHabit: Habit? { document.habits.first { $0.isDiary && !$0.isArchived } }
@@ -246,6 +249,40 @@ final class HabitStore {
         }
         guard cambio else { return }
         document.habits[i].logs = logs
+        commit()
+    }
+
+    /// Pone al día los hábitos que se cumplen con WHOOP: marcados los días en
+    /// que el dato cumple la regla, desmarcados si deja de cumplirla. Igual
+    /// que el Diario, sólo toca sus propias marcas (`auto`): lo marcado o
+    /// pausado a mano se respeta, y un día sin dato no se toca.
+    func syncWhoop() {
+        guard let dias = whoopDays?(), !dias.isEmpty else { return }
+        var habits = document.habits
+        var cambio = false
+        for i in habits.indices where !habits[i].isArchived {
+            guard let regla = habits[i].whoopRule else { continue }
+            let desde = habits[i].whoopSince ?? ""
+            var logs = habits[i].logs
+            for (dia, datos) in dias where dia >= desde {
+                let cumple = regla.met(datos)
+                let propia = logs[dia]?.extras["auto"]?.stringValue == "whoop"
+                if cumple == true {
+                    if logs[dia] == nil {
+                        var log = HabitLog(date: dia, completed: true)
+                        log.extras["auto"] = .string("whoop")
+                        logs[dia] = log
+                        cambio = true
+                    }
+                } else if cumple == false, propia {
+                    logs.removeValue(forKey: dia)
+                    cambio = true
+                }
+            }
+            if logs != habits[i].logs { habits[i].logs = logs }
+        }
+        guard cambio else { return }
+        document.habits = habits
         commit()
     }
 
@@ -309,11 +346,13 @@ final class HabitStore {
         merged.weeklyTarget = edited.weeklyTarget
         merged.pillar = edited.pillar
         merged.setDiary(edited.isDiary, since: HabitDay.key(HabitDay.current()))
+        merged.setWhoop(edited.whoopRule, since: HabitDay.key(HabitDay.current()))
         merged.archived = document.habits[i].archived
         merged.isDemo = false
         document.habits[i] = merged
         commit()
         syncDiary()
+        syncWhoop()
     }
 
     /// Mueve un hábito una posición arriba (-1) o abajo (+1).

@@ -67,6 +67,8 @@ final class SyncService {
     private let finances: FinanceStore
     private let tasks: TaskStore
     private let pillars: PillarStore
+    /// Opcional: quien arma la app lo engancha después de crear el servicio.
+    var whoop: WhoopStore?
     private let auth: AuthService
 
     private var hasPulled = false
@@ -338,6 +340,8 @@ final class SyncService {
             applyFinances(row, force: force)
             applyTasks(row, force: force)
             applyPillars(row, force: force)
+            // WHOOP llega dentro de `stats_data`; la app sólo lo lee.
+            whoop?.adopt(row.stats?["whoop"])
 
             if habitsPending || financesPending || tasksPending || pillarsPending {
                 await push()
