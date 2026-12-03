@@ -177,3 +177,8 @@ Congruence Frontend (useFinanceStore)
 - **Fecha**: `YYYY-MM-DD`, `30/11/2026`, o nada (hoy).
 - **Categoría**: opcional; sin ella va a `📦 Otros`.
 - **Probar sin anotar**: agrega `"dryRun": true` y responde lo que entendió, sin guardar nada.
+- **Moneda**: el gasto se guarda siempre en la moneda de la app (euros). Si el monto trae código o símbolo
+  (`"ARS 17.000"`, `"US$ 20"`, `"€12,50"`) o mandas `"currency": "ARS"`, se usa esa. Un `$` solo o un número
+  sin nada se toma como la moneda del país donde está tu dispositivo (la zona horaria que sube la app, o
+  `"tz"` si la mandas). Se convierte al cambio del día y el monto original queda en la nota
+  (`Club House · ARS 69.833,33`). Si no se consigue el cambio, responde 502 y no anota nada.

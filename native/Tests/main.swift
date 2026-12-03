@@ -654,5 +654,32 @@ do {
     check(s.document.habits.first { $0.id == "s" }?.isWhoop == false, "quitar WHOOP lo deja como hábito normal")
 }
 
+// La lectura del día para la tarjeta de Hoy.
+do {
+    var dias: [String: WhoopDay] = [:]
+    for n in 1...10 {
+        var d = WhoopDay(); d.sleepHours = 6.5; d.recovery = 50
+        dias[String(format: "2026-11-%02d", n)] = d
+    }
+    var hoy = WhoopDay(); hoy.sleepHours = 6.3; hoy.recovery = 56.6; hoy.hrv = 47.8
+    dias["2026-11-11"] = hoy
+    let l = WhoopReading(day: "2026-11-11", in: dias)
+    check(l?.recovery == 57 && l?.hrv == 48 && l?.zone == .yellow, "la lectura redondea y pone la zona")
+    check(l?.phrase == "Dormiste 10 min menos que tu media. Día normal: haz lo tuyo.", "la frase compara con la media: \(l?.phrase ?? "nil")")
+    check(WhoopReading.hours(6.3) == "6,3 h" && WhoopReading.span(minutes: 70) == "1 h 10 min", "horas y minutos se escriben bien")
+
+    var rojo = WhoopDay(); rojo.sleepHours = 8; rojo.recovery = 20
+    dias["2026-11-12"] = rojo
+    let r = WhoopReading(day: "2026-11-12", in: dias)
+    check(r?.zone == .red && r?.phrase.hasPrefix("Dormiste 1 h 30 min más que tu media.") == true, "más sueño y zona roja: \(r?.phrase ?? "nil")")
+
+    check(WhoopReading(day: "2026-11-20", in: dias) == nil, "sin dato del día no hay lectura")
+    var solo = WhoopDay(); solo.workouts = [WhoopWorkout(sport: "x", minutes: 30, strain: nil)]
+    check(WhoopReading(day: "a", in: ["a": solo]) == nil, "un día con solo entrenamiento tampoco")
+    var pocos = WhoopDay(); pocos.sleepHours = 7; pocos.recovery = 80
+    let p = WhoopReading(day: "2026-11-03", in: ["2026-11-01": pocos, "2026-11-02": pocos, "2026-11-03": pocos])
+    check(p?.phrase == "El cuerpo está para empujar.", "con pocas noches no se compara con la media")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

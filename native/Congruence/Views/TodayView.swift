@@ -17,6 +17,7 @@ enum RingLayout: String {
 struct TodayView: View {
     @Environment(HabitStore.self) private var store
     @Environment(TaskStore.self) private var tasks
+    @Environment(WhoopStore.self) private var whoop
     @Environment(\.isCompact) private var isCompact
     /// El día en que ya se ofreció escribir al cerrar. Una vez por día y
     /// basta: un aviso que insiste deja de ser una señal y pasa a ser ruido.
@@ -44,6 +45,8 @@ struct TodayView: View {
 
     private var dayKey: String { HabitDay.key(selectedDate) }
     private var congruence: Int { store.congruence(on: dayKey) }
+    /// Lo que WHOOP midió del día que estás mirando, si ya lo midió.
+    private var cuerpo: WhoopReading? { WhoopReading(day: dayKey, in: whoop.days) }
     private var streak: Int { store.streak() }
     private var level: Int { store.level(for: streak) }
 
@@ -175,8 +178,11 @@ struct TodayView: View {
 
                     // En vista dividida el panel respira más; en central se
                     // mantiene angosto para no comerle lugar al anillo.
-                    habitsColumn(maxListHeight: max(180, geo.size.height - 260))
-                        .frame(width: habitsW)
+                    VStack(spacing: 16) {
+                        if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
+                        habitsColumn(maxListHeight: max(180, geo.size.height - 260 - (cuerpo == nil ? 0 : 150)))
+                    }
+                    .frame(width: habitsW)
                 }
                 .padding(24)
             } else {
@@ -192,6 +198,7 @@ struct TodayView: View {
                         VStack(spacing: 24) {
                             ringHero(size: ringDiameter(width: w - 40, height: 560))
                                 .frame(height: 560)
+                            if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
                             habitsColumn(maxListHeight: 4000)
                             leftColumn
                         }
@@ -227,6 +234,7 @@ struct TodayView: View {
                         .onTapGesture { openPillars() }
                         .accessibilityLabel("Tus pilares")
                         .accessibilityAddTraits(.isButton)
+                    if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
                     habitsColumn(maxListHeight: 4000)
                     leftColumn
                 }
@@ -934,6 +942,7 @@ extension TodayView {
                 .accessibilityHint("Abre tus pilares")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, -6)
+                if let lectura = cuerpo { BodyCard(reading: lectura, isToday: isToday) }
                 habitCards
                 quoteText.padding(.top, 10)
                 HStack {

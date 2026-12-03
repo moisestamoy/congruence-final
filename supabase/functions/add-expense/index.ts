@@ -41,6 +41,75 @@ function parseAmount(raw: unknown): number {
   return Math.abs(parseFloat(t))
 }
 
+// ── Moneda ──────────────────────────────────────────────────────────────────
+// Un pago en pesos llega como "17.000": sin convertir, se anotaba como euros.
+
+const CODES = ['EUR', 'USD', 'ARS', 'BRL', 'MXN', 'CLP', 'COP', 'UYU', 'PEN', 'PYG', 'BOB', 'GBP', 'CHF']
+/** La moneda del país donde está el dispositivo, por su zona horaria. */
+const ZONES: [RegExp, string][] = [
+  [/^America\/(Argentina\/|Buenos_Aires|Cordoba|Jujuy|Mendoza|Catamarca|Rosario)/, 'ARS'],
+  [/^America\/(Sao_Paulo|Bahia|Fortaleza|Recife|Manaus|Belem|Cuiaba|Campo_Grande|Maceio|Araguaina|Porto_Velho|Boa_Vista|Rio_Branco|Noronha|Santarem)/, 'BRL'],
+  [/^America\/(Mexico_City|Cancun|Monterrey|Merida|Tijuana|Chihuahua|Mazatlan|Hermosillo|Bahia_Banderas|Matamoros|Ojinaga|Ciudad_Juarez)/, 'MXN'],
+  [/^America\/(Santiago|Punta_Arenas)/, 'CLP'],
+  [/^America\/Bogota/, 'COP'],
+  [/^America\/Montevideo/, 'UYU'],
+  [/^America\/Lima/, 'PEN'],
+  [/^America\/Asuncion/, 'PYG'],
+  [/^America\/La_Paz/, 'BOB'],
+  [/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Boise)|^Pacific\/Honolulu/, 'USD'],
+  [/^Europe\/London/, 'GBP'],
+  [/^Europe\/Zurich/, 'CHF'],
+  [/^Europe\/|^Atlantic\/(Canary|Madeira|Azores)/, 'EUR'],
+]
+export const zoneCurrency = (tz: unknown): string | undefined =>
+  typeof tz === 'string' ? ZONES.find(([re]) => re.test(tz))?.[1] : undefined
+
+/**
+ * En qué moneda viene el monto. Manda lo explícito: el campo `currency`, o el
+ * código o símbolo pegado al monto ("ARS 17.000", "€12,50", "US$ 20"). Un "$"
+ * solo, o un número sin nada, es la moneda del país donde estás.
+ */
+export function detectCurrency(rawAmount: unknown, explicit: unknown, tz: unknown, base: string): string {
+  if (typeof explicit === 'string') {
+    const c = explicit.trim().toUpperCase()
+    if (CODES.includes(c)) return c
+    if (c === '€') return 'EUR'
+  }
+  const local = zoneCurrency(tz) ?? base
+  if (typeof rawAmount === 'string') {
+    const t = rawAmount.toUpperCase()
+    const code = CODES.find(c => t.includes(c))
+    if (code) return code
+    if (t.includes('€')) return 'EUR'
+    if (t.includes('US$') || t.includes('U$S')) return 'USD'
+    if (t.includes('R$')) return 'BRL'
+    if (t.includes('£')) return 'GBP'
+    // "$" es peso o dólar según dónde estés.
+    if (t.includes('$')) return ['ARS', 'MXN', 'CLP', 'COP', 'UYU'].includes(local) ? local : 'USD'
+  }
+  return local
+}
+
+/** Cuántas unidades de `from` hacen una de `base`, al cambio de hoy. */
+async function rate(from: string, base: string): Promise<number | null> {
+  const sources = [
+    async () => (await (await fetch(`https://open.er-api.com/v6/latest/${base}`)).json())?.rates?.[from],
+    async () => (await (await fetch(
+      `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${base.toLowerCase()}.json`,
+    )).json())?.[base.toLowerCase()]?.[from.toLowerCase()],
+  ]
+  for (const source of sources) {
+    try {
+      const r = await source()
+      if (typeof r === 'number' && r > 0) return r
+    } catch (_) { /* la siguiente */ }
+  }
+  return null
+}
+
+const money = (n: number, code: string) =>
+  `${code} ${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(n)}`
+
 /** YYYY-MM-DD de lo que mande Atajos: ISO, "30/11/2026", o nada (hoy). */
 function parseDate(raw: unknown, tz: string): string | null {
   const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date())
@@ -98,26 +167,46 @@ Deno.serve(async (req: Request) => {
     const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined
 
     const errors: string[] = []
-    if (isNaN(amount) || amount <= 0 || amount > 1_000_000) errors.push('amount must be a positive number')
+    if (isNaN(amount) || amount <= 0 || amount > 1_000_000_000) errors.push('amount must be a positive number')
     if (!date) errors.push('date must be YYYY-MM-DD')
     if (errors.length) return json(400, { error: 'Validation failed', details: errors })
-    // Para probar el atajo sin anotar nada.
-    if (body.dryRun === true) return json(200, { success: true, dryRun: true, amount, date, category })
 
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const { data: row, error: readError } = await supabase
-      .from('user_data').select('finances_data').eq('id', userId).single()
+      .from('user_data').select('finances_data,tz').eq('id', userId).single()
     if (readError && readError.code !== 'PGRST116') return json(500, { error: 'Database error', details: readError.message })
 
     const finances = row?.finances_data ?? {}
+
+    // ── A la moneda de la app ───────────────────────────────────────────────
+    const base = typeof finances.config?.currency === 'string' && finances.config.currency.length === 3
+      ? finances.config.currency.toUpperCase() : 'EUR'
+    const currency = detectCurrency(body.amount, body.currency, body.tz ?? row?.tz, base)
+    let converted = amount
+    let original: string | undefined
+    if (currency !== base) {
+      const r = await rate(currency, base)
+      // Sin cambio no se anota: un monto en otra moneda descuadra todo el mes.
+      if (!r) return json(502, { error: `No pude convertir de ${currency} a ${base}; no se anotó nada` })
+      converted = amount / r
+      original = money(amount, currency)
+    }
+    if (converted > 1_000_000) return json(400, { error: 'Validation failed', details: ['amount too large'] })
+    const noteFull = [note, original].filter(Boolean).join(' · ') || undefined
+
+    // Para probar el atajo sin anotar nada.
+    if (body.dryRun === true) {
+      return json(200, { success: true, dryRun: true, amount: Math.round(converted * 100) / 100, currency: base,
+        ...(original ? { original } : {}), date, category })
+    }
     const account = matchAccount(finances.config?.accounts, body.account ?? body.card ?? body.bank)
 
     const expense = {
       id: crypto.randomUUID(),
       date,
-      amount: Math.round(amount * 100) / 100,
+      amount: Math.round(converted * 100) / 100,
       category,
-      ...(note ? { note } : {}),
+      ...(noteFull ? { note: noteFull } : {}),
       ...(account ? { account } : {}),
     }
 
@@ -132,7 +221,7 @@ Deno.serve(async (req: Request) => {
     return json(200, {
       success: true,
       expense,
-      message: `${expense.amount} guardado en ${category}${bank ? ` · ${bank}` : ''}`,
+      message: `${expense.amount} ${base} guardado en ${category}${original ? ` (${original})` : ''}${bank ? ` · ${bank}` : ''}`,
     })
   } catch (err) {
     return json(500, { error: 'Internal error', details: String(err) })

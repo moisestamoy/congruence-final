@@ -60,6 +60,63 @@ struct WhoopDay: Equatable {
     }
 }
 
+/// La lectura del día para la tarjeta de Hoy: tres números y una frase.
+struct WhoopReading: Equatable {
+    /// Las zonas de WHOOP: verde desde 67, amarillo desde 34, rojo por debajo.
+    enum Zone: Equatable { case green, yellow, red }
+
+    var recovery: Int?
+    var sleepHours: Double?
+    var hrv: Int?
+    var phrase = ""
+
+    var zone: Zone? {
+        guard let r = recovery else { return nil }
+        return r >= 67 ? .green : (r >= 34 ? .yellow : .red)
+    }
+
+    /// "6,3 h"
+    static func hours(_ h: Double) -> String {
+        String(format: "%.1f", h).replacingOccurrences(of: ".", with: ",") + " h"
+    }
+
+    /// "1 h 10 min", "40 min"
+    static func span(minutes m: Int) -> String {
+        m >= 60 ? (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min") : "\(m) min"
+    }
+
+    /// La media de sueño de los 30 días anteriores a `key`. Con menos de
+    /// siete noches no hay media que valga.
+    static func usualSleep(before key: String, in days: [String: WhoopDay]) -> Double? {
+        let previas = days.keys.filter { $0 < key }.sorted().suffix(30).compactMap { days[$0]?.sleepHours }
+        guard previas.count >= 7 else { return nil }
+        return previas.reduce(0, +) / Double(previas.count)
+    }
+
+    /// `nil` si WHOOP todavía no midió nada de ese día.
+    init?(day key: String, in days: [String: WhoopDay]) {
+        guard let d = days[key], d.recovery != nil || d.sleepHours != nil else { return nil }
+        recovery = d.recovery.map { Int($0.rounded()) }
+        sleepHours = d.sleepHours
+        hrv = d.hrv.map { Int($0.rounded()) }
+
+        var partes: [String] = []
+        if let h = d.sleepHours, let media = Self.usualSleep(before: key, in: days) {
+            // De diez en diez: la diferencia no es más precisa que eso.
+            let dif = Int(((h - media) * 60 / 10).rounded()) * 10
+            if dif == 0 { partes.append("Dormiste lo de siempre.") }
+            else { partes.append("Dormiste \(Self.span(minutes: abs(dif))) \(dif < 0 ? "menos" : "más") que tu media.") }
+        }
+        switch zone {
+        case .green?:  partes.append("El cuerpo está para empujar.")
+        case .yellow?: partes.append("Día normal: haz lo tuyo.")
+        case .red?:    partes.append("Cuerpo cansado: hoy vale lo mínimo.")
+        case nil:      break
+        }
+        phrase = partes.joined(separator: " ")
+    }
+}
+
 /// Cómo se cumple un hábito con el cuerpo.
 enum WhoopRule: Equatable {
     /// Dormiste al menos estas horas.

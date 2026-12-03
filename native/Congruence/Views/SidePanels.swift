@@ -145,3 +145,62 @@ struct NinetyDayCard: View {
         }
     }
 }
+
+/// Cómo llega el cuerpo ese día, según WHOOP: recuperación, sueño y VFC, y
+/// una frase que lo lee. No aparece si WHOOP todavía no midió nada.
+struct BodyCard: View {
+    let reading: WhoopReading
+    var isToday = true
+
+    private var tone: Color {
+        switch reading.zone {
+        case .green?:  return Palette.positive
+        case .yellow?: return Palette.warning
+        case .red?:    return Palette.negative
+        case nil:      return Palette.textMuted
+        }
+    }
+
+    var body: some View {
+        PanelCard {
+            VStack(alignment: .leading, spacing: 0) {
+                PanelHeader(title: isToday ? "Cómo llegas hoy" : "Cómo llegaste", accent: tone)
+                    .padding(.bottom, 14)
+
+                HStack(alignment: .top, spacing: 0) {
+                    stat(reading.recovery.map { "\($0)" } ?? "–", unit: "%", label: "Recuperación", color: tone)
+                    stat(reading.sleepHours.map { WhoopReading.hours($0).replacingOccurrences(of: " h", with: "") } ?? "–",
+                         unit: "h", label: "Sueño", color: Palette.text)
+                    stat(reading.hrv.map { "\($0)" } ?? "–", unit: "ms", label: "VFC", color: Palette.text)
+                }
+
+                if !reading.phrase.isEmpty {
+                    Text(reading.phrase)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Recuperación \(reading.recovery.map { "\($0) por ciento" } ?? "sin dato"), sueño \(reading.sleepHours.map(WhoopReading.hours) ?? "sin dato"). \(reading.phrase)")
+    }
+
+    private func stat(_ value: String, unit: String, label: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value)
+                    .font(.system(size: 26, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+                    .contentTransition(.numericText())
+                Text(unit)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.textFaint)
+            }
+            Text(label).microLabelStyle(Palette.textFaint, size: 9)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
