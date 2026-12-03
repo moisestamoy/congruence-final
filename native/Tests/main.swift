@@ -681,5 +681,70 @@ do {
     check(p?.phrase == "El cuerpo está para empujar.", "con pocas noches no se compara con la media")
 }
 
+// MARK: - Cuerpo
+
+do {
+    check(BodyEngine.shift("2026-12-01", by: -1) == "2026-11-30" && BodyEngine.weekday("2026-12-03") == 4, "fechas: restar un día y jueves = 4")
+    let utc = TimeZone(identifier: "UTC")!
+    func hora(_ key: String, _ h: Int, _ m: Int = 0) -> Date { BodyEngine.date(key)!.addingTimeInterval(Double(h * 3600 + m * 60)) }
+
+    // 40 días: los pares, acostado a las 23:00, 7 h, recuperación 70 y entrenamiento;
+    // los impares, a la 01:00, 5 h, recuperación 40 y descanso.
+    var dias: [String: WhoopDay] = [:]
+    let hoy = "2026-12-10"
+    for n in 0..<40 {
+        let k = BodyEngine.shift(hoy, by: -n)
+        var d = WhoopDay()
+        let bueno = n % 2 == 0
+        d.recovery = bueno ? 70 : 40
+        d.sleepHours = bueno ? 7 : 5
+        d.hrv = 50; d.rhr = 60; d.strain = 10
+        d.bedtime = bueno ? hora(BodyEngine.shift(k, by: -1), 23) : hora(k, 1)
+        d.wake = hora(k, 7, 30)
+        if bueno { d.workouts = [WhoopWorkout(sport: "weightlifting_msk", minutes: 60, strain: 9)] }
+        dias[k] = d
+    }
+    let e = BodyEngine(days: dias, today: hoy, timeZone: utc)
+
+    check(e.keys(last: 3) == ["2026-12-08", "2026-12-09", "2026-12-10"], "los últimos tres días, en orden")
+    let t = e.trend(.recovery, last: 10)
+    check(t.mean == 55 && t.previous == 55 && t.delta == 0 && t.count == 10, "la tendencia compara con el periodo anterior")
+    check(BodyEngine(days: dias, today: BodyEngine.shift(hoy, by: -35), timeZone: utc).trend(.sleep, last: 30).previous == nil, "sin periodo anterior no hay comparación")
+    check(e.series(.sleep, last: 2).map(\.value) == [5, 7], "la serie de sueño")
+
+    let s = e.sleep(last: 30, goal: 6)
+    check(s.mean == 6 && s.nightsOnGoal == 15 && s.nightsCounted == 30, "media de sueño y noches en objetivo")
+    check(s.bedtime == 0 && s.wake == 450 && s.regularity == 60, "hora media de acostarte 00:00, despertar 07:30, dispersión 60 min: \(String(describing: s.bedtime)) \(String(describing: s.regularity))")
+    check(s.debt == 3, "deuda de la semana: tres noches de 5 h frente a 6 = 3 h (\(String(describing: s.debt)))")
+
+    let semanas = e.workoutWeeks(2)
+    check(semanas.count == 2 && semanas[1].start == "2026-12-07" && semanas[1].sessions == 2 && semanas[0].sessions == 4 && semanas[0].minutes == 240, "entrenamientos por semana: \(semanas)")
+    check(e.recentWorkouts(limit: 3).map(\.key) == ["2026-12-10", "2026-12-08", "2026-12-06"], "las últimas sesiones")
+    check(e.sports(last: 30).first?.sessions == 15 && BodyEngine.sportName("weightlifting_msk") == "Pesas" && BodyEngine.sportName("1") == "Entrenamiento", "por deporte y con nombre legible")
+
+    var np = Habit(id: "np", title: "NP", subtitle: nil, type: .boolean, goal: 1, unit: nil, color: "#fff", icon: "x", identityAxis: nil, logs: [:], isDemo: false)
+    for n in 0..<40 where n % 2 == 1 {   // hecho los días impares: al día siguiente (par) la recuperación es 70
+        let k = BodyEngine.shift(hoy, by: -n); np.logs[k] = HabitLog(date: k, completed: true)
+    }
+    let cruces = e.insights(habits: [np], sleepGoal: 6)
+    var por: [String: BodyEngine.Insight] = [:]
+    for c in cruces { por[c.id] = c }
+    check(por["bedtime"]?.yes == 70 && por["bedtime"]?.no == 40 && por["bedtime"]?.yesDays == 20, "acostarte antes: 70 frente a 40")
+    check(por["sleep"]?.yes == 70 && por["sleep"]?.no == 40, "dormir el objetivo")
+    check(por["workout"]?.yes == 40 && por["workout"]?.no == 70, "el día después de entrenar")
+    check(por["habit-np"]?.yes == 70 && por["habit-np"]?.no == 40 && por["habit-np"]?.title == "El día después de NP", "el cruce con un hábito")
+
+    let pocos = BodyEngine(days: dias.filter { $0.key >= "2026-11-25" }, today: hoy, timeZone: utc)
+    check(pocos.insights(habits: [np], sleepGoal: 6).isEmpty, "con menos de diez días de cada lado, calla")
+    check(BodyEngine(days: [:], today: hoy).sleep(last: 30, goal: 6).mean == nil && BodyEngine(days: [:], today: hoy).insights().isEmpty, "sin datos no inventa nada")
+}
+
+do {
+    var paseo = WhoopDay(); paseo.strain = 6; paseo.workouts = [WhoopWorkout(sport: "walking", minutes: 30, strain: 4)]
+    check(WhoopRule.workout.met(paseo) == false, "una caminata no marca ENTRENAR")
+    paseo.workouts.append(WhoopWorkout(sport: "running", minutes: 20, strain: 9))
+    check(WhoopRule.workout.met(paseo) == true, "caminata y carrera: sí")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

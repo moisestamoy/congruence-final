@@ -5,6 +5,9 @@ struct WhoopWorkout: Equatable {
     var sport: String
     var minutes: Double
     var strain: Double?
+
+    /// Una caminata la registra WHOOP como actividad, pero no es entrenar.
+    var isTraining: Bool { sport.lowercased() != "walking" }
 }
 
 /// Lo que WHOOP midió de un día. El sueño y la recuperación son los de la
@@ -123,7 +126,7 @@ enum WhoopRule: Equatable {
     case sleep(hours: Double)
     /// Te acostaste antes de esta hora (minutos desde la medianoche; 23:30 es 1410, 00:30 es 30).
     case bedtime(minutes: Int)
-    /// WHOOP registró un entrenamiento ese día.
+    /// WHOOP registró un entrenamiento ese día (las caminatas no cuentan).
     case workout
 
     var label: String {
@@ -164,7 +167,7 @@ enum WhoopRule: Equatable {
             return Self.nightMinutes(m) <= Self.nightMinutes(limite)
         case .workout:
             // Con el esfuerzo del día ya puntuado y ningún entrenamiento, no hubo.
-            if !day.workouts.isEmpty { return true }
+            if day.workouts.contains(where: \.isTraining) { return true }
             return day.strain == nil ? nil : false
         }
     }
