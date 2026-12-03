@@ -39,7 +39,6 @@ struct FinancesView: View {
                 header(alerts: FinanceAlerts.scan(months))
                 MonthStartBanner(onStart: { startingMonth = true })
                 DayCloseBanner(onAddExpense: { addingOn = $0 })
-                AllowanceStrip(doc: doc)
                 MetricCards(doc: doc, stats: viewed,
                             onSetBalance: { store.setCurrentBalance($0) },
                             onOpenGoals: { showingGoals = true },
