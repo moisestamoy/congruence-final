@@ -364,6 +364,30 @@ const herramientas: any[] = [
       };
     },
   },
+  {
+    name: "whoop",
+    description: "Datos de WHOOP por día (por defecto los últimos 7): recuperación en %, horas de sueño, rendimiento y eficiencia del sueño, variabilidad cardíaca (VFC), pulso en reposo y esfuerzo del día, con promedios. El sueño cuenta para el día en que se despertó.",
+    inputSchema: { type: "object", properties: { dias: { type: "number", description: "Cuántos días (1–60, por defecto 7)." } } },
+    run: (d: any, a: any) => {
+      const w = d.stats_data?.whoop;
+      if (!w?.days || !Object.keys(w.days).length) return { aviso: "WHOOP no está conectado o todavía no hay datos." };
+      const n = Math.min(60, Math.max(1, Number(a.dias) || 7));
+      const filas = Object.keys(w.days).sort().slice(-n).reverse().map((k) => {
+        const x = w.days[k] || {};
+        return { fecha: k, recuperacion: x.recovery ?? null, sueno_horas: x.sleepHours ?? null,
+          rendimiento_sueno: x.sleepPerformance ?? null, eficiencia_sueno: x.sleepEfficiency ?? null,
+          vfc: x.hrv ?? null, pulso_reposo: x.rhr ?? null, esfuerzo: x.strain ?? null,
+          se_acosto: x.bedtime ?? null, se_desperto: x.wake ?? null };
+      });
+      const prom = (c: string) => {
+        const v = filas.map((f: any) => f[c]).filter((x) => typeof x === "number");
+        return v.length ? Math.round(v.reduce((s2: number, x: number) => s2 + x, 0) / v.length * 10) / 10 : null;
+      };
+      return { actualizado: w.updatedAt ?? null, dias: filas,
+        promedios: { recuperacion: prom("recuperacion"), sueno_horas: prom("sueno_horas"), vfc: prom("vfc"),
+          pulso_reposo: prom("pulso_reposo"), esfuerzo: prom("esfuerzo") } };
+    },
+  },
 ];
 
 // ── Escribir (solo con la clave de Claude) ──
@@ -485,13 +509,14 @@ async function manejar(msg: any, puedeEscribir: boolean) {
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.3.0" },
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.4.0" },
       instructions: "Datos personales de Congruence. Responde en español neutro. " +
         (puedeEscribir ? "Puedes añadir y completar tareas, marcar hábitos y anotar gastos: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
         "Las tareas pueden ser prioridad de la semana o del mes (campo prioridad_de), y los gastos llevan el banco del que salieron. " +
         "Un hábito marcado se_cumple_escribiendo_en_el_diario se cumple solo el día que hay una nota de verdad en el Diario, y cada nota " +
         "puede traer su aterrizaje (un paso, soltarlo, o una frase). Los pilares tienen punto A (dónde estás) y punto B (a dónde vas), y los hábitos pueden servir a uno. " +
         "Finanzas cuenta desde ciclo_empieza: antes de ese mes nada cuenta. " +
+        "La herramienta whoop trae recuperación, sueño, VFC y esfuerzo de su pulsera WHOOP; el esfuerzo del día en curso todavía está subiendo. " +
         "Estabilidad = % de hábitos cumplidos del día; los días en pausa (descanso o imprevisto) no cuentan, y un hábito semanal " +
         "que ya cumplió su mínimo sale del cálculo. El día empieza a las 5 AM. Racha = días seguidos con algo cumplido." });
   }
