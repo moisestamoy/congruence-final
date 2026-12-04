@@ -122,6 +122,32 @@ struct WhoopReading: Equatable {
     }
 }
 
+extension WhoopReading {
+    /// El titular del día según la recuperación.
+    var headline: String {
+        switch zone {
+        case .green?:  return "Listo para empujar"
+        case .yellow?: return "Día para sostener"
+        case .red?:    return "Día de mínimos"
+        case nil:      return "Sin recuperación todavía"
+        }
+    }
+
+    /// El aviso de la mañana. Sin recuperación medida no hay nada que avisar.
+    var brief: (title: String, body: String)? {
+        guard let r = recovery else { return nil }
+        var datos: [String] = []
+        if let h = sleepHours { datos.append("Sueño \(Self.hours(h))") }
+        if let v = hrv { datos.append("VFC \(v) ms") }
+        let cuerpo = [datos.joined(separator: " · "), phrase].filter { !$0.isEmpty }.joined(separator: "\n")
+        return ("Recuperación \(r) % · \(headline)", cuerpo)
+    }
+
+    /// Cuándo avisar de que toca cerrar el día: media hora antes de la hora
+    /// de acostarte. Minutos desde medianoche.
+    static func windDown(bedtime: Int) -> Int { ((bedtime - 30) % 1440 + 1440) % 1440 }
+}
+
 /// Cómo se cumple un hábito con el cuerpo.
 enum WhoopRule: Equatable {
     /// Dormiste al menos estas horas.

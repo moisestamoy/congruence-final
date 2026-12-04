@@ -23,7 +23,10 @@ struct CongruenceApp: App {
         let bodyStore = BodyStore()
         // Los hábitos que se cumplen con el cuerpo se ponen al día cuando llega un dato nuevo.
         store.whoopDays = { [weak whoop] in whoop?.days ?? [:] }
-        whoop.onChange = { [weak store] in store?.syncWhoop() }
+        whoop.onChange = { [weak store, weak whoop] in
+            store?.syncWhoop()
+            if let store, let whoop { MainActor.assumeIsolated { BodyReminder.refresh(whoop: whoop, habits: store) } }
+        }
         let auth = AuthService()
         // Escribir en el Diario cumple su hábito: los dos stores se avisan.
         store.diaryDays = { [weak tasks] in tasks?.diaryDays() ?? [] }
@@ -32,10 +35,13 @@ struct CongruenceApp: App {
         // quita el recordatorio de hoy.
         // Día nuevo con la app abierta: el Diario puede cumplir su hábito y
         // los recordatorios se corren un día.
-        DayClock.shared.onChange = { [weak store] in
+        DayClock.shared.onChange = { [weak store, weak whoop] in
             guard let store else { return }
             store.syncDiary()
-            MainActor.assumeIsolated { HabitReminder.reschedule(habits: store) }
+            MainActor.assumeIsolated {
+                HabitReminder.reschedule(habits: store)
+                if let whoop { BodyReminder.refresh(whoop: whoop, habits: store) }
+            }
         }
         store.onMarksChange = { [weak store] in
             if let store { HabitReminder.rescheduleSoon(habits: store) }
@@ -83,6 +89,7 @@ struct CongruenceApp: App {
                     #endif
                     await sync.refresh()
                     HabitReminder.reschedule(habits: store)
+                    BodyReminder.refresh(whoop: whoop, habits: store)
                 }
                 #if os(macOS)
                 // En la Mac `scenePhase` casi no cambia: volver a la ventana

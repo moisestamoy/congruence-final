@@ -10,6 +10,9 @@ struct BodyView: View {
     @Environment(\.isCompact) private var isCompact
     @AppStorage("body.range") private var range = 30
     @State private var built = false
+    @State private var editingAlerts = false
+    @AppStorage(BodyReminder.briefKey) private var briefOn = false
+    @AppStorage(BodyReminder.bedtimeKey) private var bedtimeOn = false
 
     static let sleepTint = Color.tint("#818cf8")
     static let strainTint = Color.tint("#38bdf8")
@@ -83,6 +86,22 @@ struct BodyView: View {
                         .microLabelStyle(Palette.textFaint, size: 9)
                 }
                 .padding(.bottom, 8)
+            }
+            if whoop.isConnected {
+                Button { editingAlerts = true } label: {
+                    Image(systemName: briefOn || bedtimeOn ? "bell.fill" : "bell")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(briefOn || bedtimeOn ? Palette.accent : Palette.textMuted)
+                        .frame(width: 28, height: 26)
+                        .background(Palette.fill(0.03), in: RoundedRectangle(cornerRadius: Radius.inner))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.inner).stroke(Palette.hairlineFaint, lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .help("Avisos de Cuerpo")
+                .accessibilityLabel("Avisos de Cuerpo")
+                .padding(.bottom, 3)
+                .sheet(isPresented: $editingAlerts) { BodyReminderSheet() }
             }
         }
     }

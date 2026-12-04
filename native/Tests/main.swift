@@ -785,5 +785,17 @@ do {
     check(avisos == 1 && s.document.weights.count == 2, "anotar avisa para subir; lo que llega de la nube, no")
 }
 
+// MARK: - Avisos de Cuerpo
+
+do {
+    let dias = ["2026-12-03": WhoopDay(json: .object(["recovery": .number(57), "sleepHours": .number(6.3), "hrv": .number(43)]))]
+    guard var r = WhoopReading(day: "2026-12-03", in: dias) else { fatalError("no hay lectura") }
+    check(r.brief?.title == "Recuperación 57 % · Día para sostener", "titular del aviso: \(r.brief?.title ?? "nil")")
+    check(r.brief?.body == "Sueño 6,3 h · VFC 43 ms\nDía normal: haz lo tuyo.", "cuerpo del aviso: \(r.brief?.body ?? "nil")")
+    r.recovery = 20; check(r.headline == "Día de mínimos", "rojo es día de mínimos")
+    r.recovery = nil; check(r.brief == nil, "sin recuperación no hay aviso")
+    check(WhoopReading.windDown(bedtime: 46) == 16 && WhoopReading.windDown(bedtime: 10) == 1420 && WhoopReading.windDown(bedtime: 1410) == 1380, "media hora antes, también cruzando la medianoche")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)
