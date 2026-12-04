@@ -25,10 +25,14 @@ struct StatsView: View {
     }
 
     var body: some View {
+        Perf.view("Estadísticas: armar la pantalla") { contenido }
+    }
+
+    private var contenido: some View {
         let e = engine
         let dias = e.pastDays(period)
 
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 periodPicker

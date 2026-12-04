@@ -37,8 +37,12 @@ struct BodyView: View {
     }
 
     var body: some View {
+        Perf.view("Cuerpo: armar la pantalla") { contenido }
+    }
+
+    private var contenido: some View {
         let e = engine
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 header
                 if let key = heroKey, let dia = whoop.days[key] {

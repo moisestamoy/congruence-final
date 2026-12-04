@@ -15,6 +15,9 @@ struct CongruenceApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        let arranque = Perf.now()
+        Perf.watchStalls()
+        defer { Perf.note("arranque: stores listos", since: arranque) }
         let store = HabitStore()
         let finances = FinanceStore()
         let tasks = TaskStore()

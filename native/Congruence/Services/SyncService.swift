@@ -145,9 +145,25 @@ final class SyncService {
         guard let data = try? Data(contentsOf: baseURL(name)) else { return nil }
         return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
+    /// La base de finanzas se guarda también en memoria: antes cada bajada
+    /// (una por minuto) la leía del disco para compararla.
+    private var financesBaseCache: JSONValue?
+    private var financesBaseLoaded = false
+    private func financesBaseValue() -> JSONValue? {
+        if !financesBaseLoaded {
+            financesBaseCache = loadBase("finances")
+            financesBaseLoaded = true
+        }
+        return financesBaseCache
+    }
     private func financesBase() -> FinancesDocument? {
-        guard case .object(let raw)? = loadBase("finances") else { return nil }
+        guard case .object(let raw)? = financesBaseValue() else { return nil }
         return FinancesDocument(raw: raw)
+    }
+    private func saveFinancesBase(_ value: JSONValue?) {
+        financesBaseCache = value
+        financesBaseLoaded = true
+        saveBase("finances", value)
     }
     private func saveBase(_ name: String, _ value: JSONValue?) {
         guard let value, let data = try? JSONEncoder().encode(value) else {
@@ -232,7 +248,7 @@ final class SyncService {
         pillarsLastHash = nil
         saveBase("habits", nil)
         saveBase("tasks", nil)
-        saveBase("finances", nil)
+        saveFinancesBase(nil)
         finances.clearTombstones()
         hasPulled = false
         await runPull(firstLogin: true)
@@ -320,7 +336,9 @@ final class SyncService {
             var limpia = false
             for _ in 0..<3 {
                 let generacion = writeGeneration
+                let t = Perf.now()
                 leida = try await fetchRow(columns: "habits_data,finances_data,tasks_data,stats_data,updated_at")
+                Perf.note("bajada: red + leer", since: t)
                 if generacion == writeGeneration { limpia = true; break }
             }
             guard limpia else {
@@ -363,6 +381,8 @@ final class SyncService {
             if pillars.isUntrusted { pillarsPending = false }
             if finances.isUntrusted { financesPending = false; financesLocalEditAt = 0 }
 
+            let tAplicar = Perf.now()
+            defer { Perf.note("bajada: aplicar", since: tAplicar) }
             applyHabits(row, force: force)
             applyFinances(row, force: force)
             applyTasks(row, force: force)
@@ -474,7 +494,7 @@ final class SyncService {
             financesPending = true
         } else {
             // La base es lo que los dos lados tienen igual: lo recién bajado.
-            if loadBase("finances") != remote.json { saveBase("finances", remote.json) }
+            if financesBaseValue() != remote.json { saveFinancesBase(remote.json) }
             finances.adoptRemote(remote)
             financesLocalEditAt = row.updatedAt
             financesPending = false
@@ -489,6 +509,8 @@ final class SyncService {
         isPushing = true
         defer { isPushing = false }
         status = .syncing
+        let tSubir = Perf.now()
+        defer { Perf.note("subida completa (con red)", since: tSubir) }
 
         // Un documento cuyo archivo local no se pudo leer no se sube nunca:
         // espera a que una bajada lo reponga.
@@ -612,7 +634,7 @@ final class SyncService {
                 bodyPending = false
             }
             if sendFinances {
-                saveBase("finances", body["finances_data"])
+                saveFinancesBase(body["finances_data"])
                 // Si editaste algo mientras subía, eso queda pendiente y no se pisa.
                 if finances.document == financesBefore {
                     if financesDoc != financesBefore { finances.adoptRemote(financesDoc) }
@@ -642,6 +664,8 @@ final class SyncService {
 
     private func fetchRow(columns: String) async throws -> Row? {
         let data = try await request("GET", query: "select=\(columns)")
+        let tLeer = Perf.now()
+        defer { Perf.note("bajada: interpretar y respaldar (\(data.count / 1024) KB)", since: tLeer) }
         guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let row = rows.first else { return nil }
 

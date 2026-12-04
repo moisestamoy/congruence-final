@@ -21,7 +21,7 @@ struct RootView: View {
     private var section: Binding<AppSection> {
         Binding(
             get: { AppSection(rawValue: sectionRaw) ?? .habits },
-            set: { sectionRaw = $0.rawValue }
+            set: { Perf.mark("sección \($0.rawValue)"); sectionRaw = $0.rawValue }
         )
     }
 
