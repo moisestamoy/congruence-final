@@ -215,6 +215,76 @@ final class HabitStore {
         commit()
     }
 
+    /// Quita la pausa de ese día: el hábito vuelve a pedirse.
+    func clearSkip(_ habitId: String, on day: String) {
+        guard let i = index(of: habitId), document.habits[i].logs[day]?.isPaused == true else { return }
+        let antes = document
+        document.habits[i].logs.removeValue(forKey: day)
+        commit()
+        registerUndo("Quitar pausa", restoring: antes)
+        // Lo que se cumple solo (Diario, WHOOP) vuelve a marcarse si toca.
+        syncDiary()
+        syncWhoop()
+    }
+
+    // MARK: - Día de mínimos
+
+    /// Ya elegiste alguna vez qué hábitos son esenciales.
+    var hasEssentials: Bool { habits.contains { $0.extras["essential"] != nil } }
+
+    /// Guarda cuáles son los esenciales: los que se piden aun en un día malo.
+    func setEssentials(_ ids: Set<String>) {
+        var cambio = false
+        for i in document.habits.indices where !document.habits[i].isArchived {
+            let valor = JSONValue.bool(ids.contains(document.habits[i].id))
+            if document.habits[i].extras["essential"] != valor {
+                document.habits[i].extras["essential"] = valor
+                cambio = true
+            }
+        }
+        if cambio { commit() }
+    }
+
+    /// Hay al menos un hábito en pausa por día de mínimos.
+    func isMinimumDay(on day: String) -> Bool {
+        habits.contains { $0.logs[day]?.isMinimumPause == true }
+    }
+
+    /// Pone en descanso lo que no es esencial y sigue sin tocar. Lo ya hecho,
+    /// lo ya pausado y lo que tiene un valor a medias se respeta. Un solo
+    /// paso para deshacer.
+    func startMinimumDay(on day: String) {
+        let antes = document
+        let fecha = HabitDay.formatter.date(from: day) ?? Date()
+        var cambio = false
+        for i in document.habits.indices {
+            let h = document.habits[i]
+            guard !h.isArchived, !h.isEssential, h.logs[day] == nil, !weeklyMet(h, on: fecha) else { continue }
+            if let desde = h.since, day < desde { continue }
+            document.habits[i].logs[day] = HabitLog(date: day, completed: false, status: .rest,
+                                                    pauseReason: HabitLog.minimumReason)
+            cambio = true
+        }
+        guard cambio else { return }
+        commit()
+        registerUndo("Día de mínimos", restoring: antes)
+    }
+
+    /// Vuelve al día normal: quita sólo las pausas que puso el día de mínimos.
+    func endMinimumDay(on day: String) {
+        let antes = document
+        var cambio = false
+        for i in document.habits.indices where document.habits[i].logs[day]?.isMinimumPause == true {
+            document.habits[i].logs.removeValue(forKey: day)
+            cambio = true
+        }
+        guard cambio else { return }
+        commit()
+        registerUndo("Volver al día normal", restoring: antes)
+        syncDiary()
+        syncWhoop()
+    }
+
     func add(_ habit: Habit) {
         var habit = habit
         // Desde hoy: los días anteriores no lo pedían, así que no bajan.
@@ -237,7 +307,8 @@ final class HabitStore {
         var logs = document.habits[i].logs
         var cambio = false
         for dia in dias where dia >= desde {
-            if let l = logs[dia], l.completed || l.isPaused { continue }
+            // La pausa de un día de mínimos cede si igual escribiste.
+            if let l = logs[dia], l.completed || (l.isPaused && !l.isMinimumPause) { continue }
             var log = HabitLog(date: dia, completed: true)
             log.extras["auto"] = .string("diary")
             logs[dia] = log
@@ -268,7 +339,7 @@ final class HabitStore {
                 let cumple = regla.met(datos)
                 let propia = logs[dia]?.extras["auto"]?.stringValue == "whoop"
                 if cumple == true {
-                    if logs[dia] == nil {
+                    if logs[dia] == nil || logs[dia]?.isMinimumPause == true {
                         var log = HabitLog(date: dia, completed: true)
                         log.extras["auto"] = .string("whoop")
                         logs[dia] = log

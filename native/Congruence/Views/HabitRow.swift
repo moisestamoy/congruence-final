@@ -10,6 +10,9 @@ struct HabitRow: View {
     let onToggle: () -> Void
     let onSetValue: (Double) -> Void
     let onSkip: (LogStatus) -> Void
+    var onClearSkip: () -> Void = {}
+    /// Abre el día de mínimos. `nil` cuando no aplica (un día que no es hoy).
+    var onMinimumDay: (() -> Void)? = nil
     var onEdit: () -> Void = {}
     var onMove: (Int) -> Void = { _ in }
     var onArchive: () -> Void = {}
@@ -131,8 +134,15 @@ struct HabitRow: View {
         .contextMenu {
             Button("Editar…", action: onEdit)
             Divider()
-            Button("Marcar descanso") { onSkip(.rest) }
-            Button("Marcar imprevisto") { onSkip(.emergency) }
+            if isPaused {
+                Button("Quitar pausa", action: onClearSkip)
+            } else {
+                Button("Marcar descanso") { onSkip(.rest) }
+                Button("Marcar imprevisto") { onSkip(.emergency) }
+            }
+            if let onMinimumDay {
+                Button("Día de mínimos…", action: onMinimumDay)
+            }
             Divider()
             Button("Subir") { onMove(-1) }
             Button("Bajar") { onMove(1) }

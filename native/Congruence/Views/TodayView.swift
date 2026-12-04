@@ -41,6 +41,7 @@ struct TodayView: View {
     @State private var showPillars = false
     @State private var editingHabit: Habit?
     @State private var deletingHabit: Habit?
+    @State private var choosingEssentials = false
 
     private var layout: RingLayout { RingLayout(rawValue: layoutRaw) ?? .central }
 
@@ -88,6 +89,7 @@ struct TodayView: View {
         }
         #endif
         .sheet(isPresented: $editingReminder) { HabitReminderSheet() }
+        .sheet(isPresented: $choosingEssentials) { MinimumDaySheet(day: dayKey) }
         // ⌘N crea un hábito; ⌘← y ⌘→ cambian de día; ⌘T vuelve a hoy.
         .background {
             if !showPillars {
@@ -334,11 +336,31 @@ struct TodayView: View {
 
     /// La tarjeta del cuerpo es la puerta a la página Cuerpo.
     private func bodyButton(_ lectura: WhoopReading) -> some View {
-        Button { sectionRaw = AppSection.body.rawValue } label: {
-            BodyCard(reading: lectura, isToday: isToday).hoverHighlight(Radius.card)
+        VStack(spacing: 8) {
+            Button { sectionRaw = AppSection.body.rawValue } label: {
+                BodyCard(reading: lectura, isToday: isToday).hoverHighlight(Radius.card)
+            }
+            .buttonStyle(.pressable)
+            .accessibilityHint("Abre Cuerpo")
+
+            // En rojo, el día puede achicarse a lo esencial.
+            let activo = store.isMinimumDay(on: dayKey)
+            if isToday, activo || lectura.zone == .red {
+                MinimumDayBar(active: activo,
+                              onStart: { askMinimumDay() },
+                              onEnd: { withAnimation(.smooth(duration: 0.3)) { store.endMinimumDay(on: dayKey) } },
+                              onEdit: { choosingEssentials = true })
+            }
         }
-        .buttonStyle(.pressable)
-        .accessibilityHint("Abre Cuerpo")
+    }
+
+    /// La primera vez pregunta qué es esencial; después es un solo toque.
+    private func askMinimumDay() {
+        if store.hasEssentials, !store.isMinimumDay(on: dayKey) {
+            withAnimation(.smooth(duration: 0.3)) { store.startMinimumDay(on: dayKey) }
+        } else {
+            choosingEssentials = true
+        }
     }
 
     // MARK: - Columna izquierda
@@ -389,6 +411,8 @@ struct TodayView: View {
                                 onToggle: { toggle(habit) },
                                 onSetValue: { store.setValue($0, for: habit.id, on: dayKey) },
                                 onSkip: { store.markSkip(habit.id, on: dayKey, status: $0) },
+                    onClearSkip: { store.clearSkip(habit.id, on: dayKey) },
+                    onMinimumDay: isToday ? { askMinimumDay() } : nil,
                                 onEdit: { editingHabit = habit },
                                 onMove: { offset in
                                     withAnimation(.smooth(duration: 0.3)) {
@@ -929,6 +953,8 @@ extension TodayView {
                     onToggle: { toggle(habit) },
                     onSetValue: { store.setValue($0, for: habit.id, on: dayKey) },
                     onSkip: { store.markSkip(habit.id, on: dayKey, status: $0) },
+                    onClearSkip: { store.clearSkip(habit.id, on: dayKey) },
+                    onMinimumDay: isToday ? { askMinimumDay() } : nil,
                     onEdit: { editingHabit = habit },
                     onMove: { o in withAnimation(.smooth(duration: 0.3)) { store.move(habit.id, by: o) } },
                     onArchive: { archive(habit) },

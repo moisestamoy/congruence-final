@@ -797,5 +797,93 @@ do {
     check(WhoopReading.windDown(bedtime: 46) == 16 && WhoopReading.windDown(bedtime: 10) == 1420 && WhoopReading.windDown(bedtime: 1410) == 1380, "media hora antes, también cruzando la medianoche")
 }
 
+// MARK: - Día de mínimos
+
+seccion("Día de mínimos")
+do {
+    var hecho = habit("hecho"); hecho.logs["2026-12-04"] = HabitLog(date: "2026-12-04", completed: true)
+    let s = store([habit("dormir"), habit("leer"), habit("entrenar"), hecho, habit("viejo", archived: true)])
+    check(!s.hasEssentials, "sin elegir todavía no hay esenciales")
+    s.setEssentials(["dormir"])
+    check(s.hasEssentials && s.habits.first { $0.id == "dormir" }?.isEssential == true, "lo esencial se recuerda")
+    s.markSkip("entrenar", on: "2026-12-04", status: .emergency, reason: "Viaje")
+    s.startMinimumDay(on: "2026-12-04")
+    let logs = Dictionary(uniqueKeysWithValues: s.document.habits.map { ($0.id, $0.logs["2026-12-04"]) })
+    check(logs["dormir"]! == nil, "lo esencial se sigue pidiendo")
+    check(logs["leer"]!?.isMinimumPause == true, "lo demás queda en descanso")
+    check(logs["hecho"]!?.completed == true, "lo ya hecho no se toca")
+    check(logs["entrenar"]!?.pauseReason == "Viaje", "una pausa puesta a mano se respeta")
+    check(logs["viejo"]! == nil, "los archivados no se tocan")
+    check(s.isMinimumDay(on: "2026-12-04") && !s.isMinimumDay(on: "2026-12-03"), "el día queda marcado, y sólo ese")
+    check(s.congruence(on: "2026-12-04") == 50, "cuenta sólo lo esencial y lo hecho: \(s.congruence(on: "2026-12-04"))")
+    s.toggle("dormir", on: "2026-12-04")
+    check(s.congruence(on: "2026-12-04") == 100, "cumplido lo esencial, el día está completo")
+    s.endMinimumDay(on: "2026-12-04")
+    check(!s.isMinimumDay(on: "2026-12-04") && s.document.habits.first { $0.id == "leer" }?.logs["2026-12-04"] == nil,
+          "volver al día normal quita sus pausas")
+    check(s.document.habits.first { $0.id == "entrenar" }?.logs["2026-12-04"]?.pauseReason == "Viaje", "y deja las tuyas")
+    s.clearSkip("entrenar", on: "2026-12-04")
+    check(s.document.habits.first { $0.id == "entrenar" }?.logs["2026-12-04"] == nil, "quitar pausa la borra")
+    s.clearSkip("hecho", on: "2026-12-04")
+    check(s.document.habits.first { $0.id == "hecho" }?.logs["2026-12-04"]?.completed == true, "quitar pausa no toca una marca")
+    let ida = try! JSONDecoder().decode(HabitsDocument.self, from: JSONEncoder().encode(s.document))
+    check(ida.habits.first { $0.id == "dormir" }?.isEssential == true, "lo esencial viaja en el documento")
+}
+
+// MARK: - Finanzas entre dispositivos
+
+seccion("Finanzas entre dispositivos")
+do {
+    func gasto(_ id: String, _ monto: Double) -> DailyRealExpense {
+        DailyRealExpense(id: id, date: "2026-12-01", amount: monto, category: "🍔 Comida")
+    }
+    var base = FinancesDocument.empty
+    base.realExpenses = [gasto("a", 10), gasto("b", 20)]
+    base.overrides = [DailyOverride(date: "2026-12-01", budget: 30)]
+    base.paidFixed = ["arriendo|2026-11"]
+
+    // El iPhone borró "a"; la Mac, con cambios sin subir, agregó "c".
+    var remoto = base; remoto.realExpenses = [gasto("b", 20)]
+    var local = base; local.realExpenses.append(gasto("c", 5))
+    var m = FinancesDocument.merged(base: base, local: local, remote: remoto)
+    check(m.realExpenses.map(\.id) == ["b", "c"], "lo borrado en otro dispositivo no vuelve: \(m.realExpenses.map(\.id))")
+
+    // Presupuesto cambiado acá, meta y aporte allá, fijos pagados en los dos.
+    local = base; local.categoryBudgets = ["🍔 Comida": 200]; local.paidFixed.insert("luz|2026-12")
+    local.overrides.append(DailyOverride(date: "2026-12-02", budget: 15))
+    remoto = base; remoto.monthlyGoal = 900; remoto.savingsEntries = [SavingsEntry(amount: 50, note: "")]
+    remoto.paidFixed.insert("gym|2026-12"); remoto.overrides.append(DailyOverride(date: "2026-12-03", budget: 40))
+    var cfg = remoto.config; cfg.accounts = [BankAccount(id: "banco", name: "Banco", balance: 100)]; remoto.config = cfg
+    m = FinancesDocument.merged(base: base, local: local, remote: remoto)
+    check(m.categoryBudgets["🍔 Comida"] == 200 && m.monthlyGoal == 900 && m.savingsEntries.count == 1,
+          "presupuesto de acá y meta de allá sobreviven los dos")
+    check(m.paidFixed == ["arriendo|2026-11", "luz|2026-12", "gym|2026-12"], "los fijos pagados se suman: \(m.paidFixed.sorted())")
+    check(m.overrides.map(\.date) == ["2026-12-01", "2026-12-02", "2026-12-03"], "los ajustes por día se suman: \(m.overrides.map(\.date))")
+    check(m.config.accounts.count == 1 && m.config.monthlyFixedBudget == 1500, "las cuentas nuevas llegan sin tocar el resto de la configuración")
+
+    // El mismo gasto editado en los dos lados: gana lo de acá.
+    local = base; local.realExpenses[0].amount = 11
+    remoto = base; remoto.realExpenses[0].amount = 12; remoto.realExpenses[1].amount = 25
+    m = FinancesDocument.merged(base: base, local: local, remote: remoto)
+    check(m.realExpenses.map(\.amount) == [11, 25], "mismo gasto en los dos: gana lo local; el otro se toma: \(m.realExpenses.map(\.amount))")
+
+    // Borrado acá, editado allá: la edición lo salva; con la lápida, no.
+    local = base; local.realExpenses.removeFirst()
+    remoto = base; remoto.realExpenses[0].amount = 99
+    check(FinancesDocument.merged(base: base, local: local, remote: remoto).realExpenses.count == 2, "borrado acá pero editado allá: se conserva")
+    check(FinancesDocument.merged(base: base, local: local, remote: remoto, deleted: ["a"]).realExpenses.map(\.id) == ["b"],
+          "con el borrado aún sin confirmar, no vuelve")
+
+    // Sin base no se puede saber qué se borró: no se pierde nada.
+    local = base; local.realExpenses = [gasto("a", 10), gasto("x", 1)]
+    remoto = base; remoto.realExpenses = [gasto("b", 20), gasto("y", 2)]
+    m = FinancesDocument.merged(base: nil, local: local, remote: remoto)
+    check(Set(m.realExpenses.map(\.id)) == ["a", "b", "x", "y"], "sin base se conserva todo")
+    check(FinancesDocument.merged(base: nil, local: local, remote: remoto, deleted: ["b"]).realExpenses.count == 3, "sin base, la lápida sigue valiendo")
+
+    check(FinancesDocument.merged(base: base, local: base, remote: remoto) == remoto, "sin cambios acá se toma lo de la nube tal cual")
+    check(FinancesDocument.merged(base: base, local: local, remote: local) == local, "iguales: no cambia nada")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

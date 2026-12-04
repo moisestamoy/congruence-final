@@ -44,6 +44,10 @@ struct HabitLog: Codable, Hashable {
 
     var isPaused: Bool { status == .rest || status == .emergency }
 
+    /// El motivo que deja un día de mínimos en los hábitos que pone en descanso.
+    static let minimumReason = "Día de mínimos"
+    var isMinimumPause: Bool { isPaused && pauseReason == HabitLog.minimumReason }
+
     init(date: String, completed: Bool, value: Double? = nil,
          status: LogStatus? = nil, pauseReason: String? = nil) {
         self.date = date
@@ -129,6 +133,9 @@ struct Habit: Codable, Identifiable, Hashable {
     }
 
     var isDaily: Bool { weeklyTarget == nil }
+
+    /// Se pide aun en un día de mínimos. Vive en `extras`, como la frecuencia.
+    var isEssential: Bool { extras["essential"] == .bool(true) }
 
     /// El día desde el que existe (`yyyy-MM-dd`). Los hábitos de antes no lo
     /// tienen y se comportan como siempre. Vive en `extras`: la web lo

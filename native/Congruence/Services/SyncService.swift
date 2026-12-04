@@ -145,6 +145,10 @@ final class SyncService {
         guard let data = try? Data(contentsOf: baseURL(name)) else { return nil }
         return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
+    private func financesBase() -> FinancesDocument? {
+        guard case .object(let raw)? = loadBase("finances") else { return nil }
+        return FinancesDocument(raw: raw)
+    }
     private func saveBase(_ name: String, _ value: JSONValue?) {
         guard let value, let data = try? JSONEncoder().encode(value) else {
             try? FileManager.default.removeItem(at: baseURL(name))
@@ -228,6 +232,7 @@ final class SyncService {
         pillarsLastHash = nil
         saveBase("habits", nil)
         saveBase("tasks", nil)
+        saveBase("finances", nil)
         finances.clearTombstones()
         hasPulled = false
         await runPull(firstLogin: true)
@@ -460,15 +465,16 @@ final class SyncService {
         }
 
         if localAhead {
-            // Tus ediciones locales ganan. Sólo sumamos los gastos que la nube
-            // tiene y nosotros no (los del Atajo de iPhone), salvo los borrados.
-            let merged = Self.merge(local: finances.document, remote: remote,
-                                    deleted: finances.deletedExpenseIds)
-            if merged.realExpenses.count != finances.document.realExpenses.count {
-                finances.adoptRemote(merged)
-            }
+            // Hay cambios sin subir: se mezclan con lo de la nube parte por
+            // parte. Lo que otro dispositivo agregó, cambió o borró se toma;
+            // si los dos tocaron lo mismo, gana lo de acá.
+            let merged = FinancesDocument.merged(base: financesBase(), local: finances.document,
+                                                 remote: remote, deleted: finances.deletedExpenseIds)
+            if merged != finances.document { finances.adoptRemote(merged) }
             financesPending = true
         } else {
+            // La base es lo que los dos lados tienen igual: lo recién bajado.
+            if loadBase("finances") != remote.json { saveBase("finances", remote.json) }
             finances.adoptRemote(remote)
             financesLocalEditAt = row.updatedAt
             financesPending = false
@@ -557,8 +563,8 @@ final class SyncService {
                 // Releer la nube justo antes de escribir, para no perder gastos
                 // que llegaron por otro lado desde la última bajada.
                 if let row = try await fetchRow(columns: "finances_data"), let remote = row.finances {
-                    financesDoc = Self.merge(local: financesDoc, remote: remote,
-                                             deleted: finances.deletedExpenseIds)
+                    financesDoc = FinancesDocument.merged(base: financesBase(), local: financesDoc,
+                                                          remote: remote, deleted: finances.deletedExpenseIds)
                 }
                 financesDoc.raw.removeValue(forKey: "_forceAdoptAt")
                 body["finances_data"] = financesDoc.json
@@ -606,6 +612,7 @@ final class SyncService {
                 bodyPending = false
             }
             if sendFinances {
+                saveBase("finances", body["finances_data"])
                 // Si editaste algo mientras subía, eso queda pendiente y no se pisa.
                 if finances.document == financesBefore {
                     if financesDoc != financesBefore { finances.adoptRemote(financesDoc) }
@@ -619,18 +626,6 @@ final class SyncService {
         } catch {
             markFailed(error)
         }
-    }
-
-    /// Lo local manda; se suman los gastos que sólo están en la nube y que no
-    /// borraste acá. Es la misma fusión que hace la web antes de guardar.
-    nonisolated static func merge(local: FinancesDocument, remote: FinancesDocument,
-                      deleted: Set<String>) -> FinancesDocument {
-        let localIds = Set(local.realExpenses.map(\.id))
-        let extra = remote.realExpenses.filter { !localIds.contains($0.id) && !deleted.contains($0.id) }
-        guard !extra.isEmpty else { return local }
-        var merged = local
-        merged.realExpenses = local.realExpenses + extra
-        return merged
     }
 
     // MARK: - REST

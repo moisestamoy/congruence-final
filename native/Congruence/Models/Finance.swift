@@ -259,6 +259,62 @@ struct FinancesDocument: JSONRecord {
     ])
 }
 
+// MARK: - Mezcla entre dispositivos
+
+extension FinancesDocument {
+    /// Junta lo de acá con lo de la nube, parte por parte, contra `base` (lo
+    /// último que los dos tuvieron igual). Un gasto borrado en un lado se va
+    /// de los dos; un presupuesto cambiado acá y una meta creada allá
+    /// sobreviven los dos; si los dos tocaron lo mismo, gana lo de acá.
+    /// `deleted` son los gastos borrados acá que la nube aún no confirmó: no
+    /// vuelven aunque falte la base.
+    static func merged(base: FinancesDocument?, local: FinancesDocument, remote: FinancesDocument,
+                       deleted: Set<String> = []) -> FinancesDocument {
+        var out = local
+        if local.raw != remote.raw,
+           case .object(let junto) = JSONMerge.threeWay(base: base.map(\.keyed), local: local.keyed,
+                                                        remote: remote.keyed) {
+            out = FinancesDocument(raw: unkeyed(junto, order: local.raw))
+        }
+        if !deleted.isEmpty, out.realExpenses.contains(where: { deleted.contains($0.id) }) {
+            out.realExpenses = out.realExpenses.filter { !deleted.contains($0.id) }
+        }
+        return out
+    }
+
+    /// Las dos listas sin `id` (ajustes por día y fijos pagados) como objetos,
+    /// para que también se mezclen elemento por elemento.
+    private var keyed: JSONValue {
+        var r = raw
+        if case .array(let items)? = r["overrides"] {
+            var m: [String: JSONValue] = [:]
+            for item in items { if let f = item.objectValue?["date"]?.stringValue { m[f] = item } }
+            r["overrides"] = .object(m)
+        }
+        if case .array(let items)? = r["paidFixed"] {
+            var m: [String: JSONValue] = [:]
+            for item in items { if let k = item.stringValue { m[k] = .bool(true) } }
+            r["paidFixed"] = .object(m)
+        }
+        return .object(r)
+    }
+
+    /// De vuelta a listas, en el orden que tenían acá; lo nuevo, al final.
+    private static func unkeyed(_ junto: [String: JSONValue], order local: [String: JSONValue]) -> [String: JSONValue] {
+        var r = junto
+        if case .object(let m)? = r["overrides"] {
+            let antes = (local["overrides"]?.arrayValue ?? []).compactMap { $0.objectValue?["date"]?.stringValue }
+            let claves = antes.filter { m[$0] != nil } + m.keys.filter { !antes.contains($0) }.sorted()
+            var vistos = Set<String>()
+            r["overrides"] = .array(claves.filter { vistos.insert($0).inserted }.compactMap { m[$0] })
+        }
+        if case .object(let m)? = r["paidFixed"] {
+            r["paidFixed"] = .array(m.keys.sorted().map { .string($0) })
+        }
+        return r
+    }
+}
+
 // MARK: - Categorías (las mismas de TransactionModal.tsx)
 
 enum FinanceCategories {
