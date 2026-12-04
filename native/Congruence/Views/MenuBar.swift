@@ -72,13 +72,6 @@ struct MenuBarContent: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.textMuted)
             Spacer()
-            if let a = FinanceEngine.allowance(doc: finances.document) {
-                Text(a.today < 0
-                     ? "Te pasaste \(Money.format(-a.today, doc: finances.document))"
-                     : "Puedes gastar \(Money.format(a.today, doc: finances.document))")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(a.today < 0 ? Palette.negative : Palette.positive)
-            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 14)

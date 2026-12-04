@@ -163,7 +163,12 @@ struct TodayView: View {
             if showTwoColumns {
                 HStack(alignment: .center, spacing: 24) {
                     if showSidePanels {
-                        leftColumn
+                        // Con paneles a los lados, el cuerpo va con ellos: la
+                        // columna de hábitos queda entera para los hábitos.
+                        VStack(spacing: 20) {
+                            if let lectura = cuerpo { bodyButton(lectura) }
+                            leftColumn
+                        }
                             .frame(width: 320)
                             .transition(
                                 .move(edge: .leading).combined(with: .opacity)
@@ -180,8 +185,9 @@ struct TodayView: View {
                     // En vista dividida el panel respira más; en central se
                     // mantiene angosto para no comerle lugar al anillo.
                     VStack(spacing: 16) {
-                        if let lectura = cuerpo { bodyButton(lectura) }
-                        habitsColumn(maxListHeight: max(180, geo.size.height - 260 - (cuerpo == nil ? 0 : 150)))
+                        let cuerpoAqui = cuerpo != nil && !showSidePanels
+                        if cuerpoAqui, let lectura = cuerpo { bodyButton(lectura) }
+                        habitsColumn(maxListHeight: max(180, geo.size.height - 260 - (cuerpoAqui ? 150 : 0)))
                     }
                     .frame(width: habitsW)
                 }

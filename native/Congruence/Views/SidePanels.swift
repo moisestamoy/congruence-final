@@ -167,11 +167,12 @@ struct BodyCard: View {
                 PanelHeader(title: isToday ? "Cómo llegas hoy" : "Cómo llegaste", accent: tone)
                     .padding(.bottom, 14)
 
-                HStack(alignment: .top, spacing: 0) {
+                HStack(alignment: .top, spacing: 22) {
                     stat(reading.recovery.map { "\($0)" } ?? "–", unit: "%", label: "Recuperación", color: tone)
                     stat(reading.sleepHours.map { WhoopReading.hours($0).replacingOccurrences(of: " h", with: "") } ?? "–",
                          unit: "h", label: "Sueño", color: Palette.text)
                     stat(reading.hrv.map { "\($0)" } ?? "–", unit: "ms", label: "VFC", color: Palette.text)
+                    Spacer(minLength: 0)
                 }
 
                 if !reading.phrase.isEmpty {
@@ -201,6 +202,6 @@ struct BodyCard: View {
             }
             Text(label).microLabelStyle(Palette.textFaint, size: 9)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize()
     }
 }

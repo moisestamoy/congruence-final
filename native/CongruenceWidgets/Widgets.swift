@@ -8,7 +8,6 @@ struct CongruenceWidgets: WidgetBundle {
         RingWidget()
         TodayWidget()
         WeekWidget()
-        MoneyWidget()
         WriteWidget()
     }
 }

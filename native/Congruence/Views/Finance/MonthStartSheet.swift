@@ -225,7 +225,7 @@ struct MonthStartSheet: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("¿Cuánto para el día a día?")
                 .font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.text)
-            Text("Comida, transporte, salidas: lo que no es fijo. Con esto se calcula \"Hoy puedes gastar\".")
+            Text("Comida, transporte, salidas: lo que no es fijo. Es tu presupuesto variable del mes.")
                 .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                 .fixedSize(horizontal: false, vertical: true)
             DarkField(placeholder: "Presupuesto del mes", text: $budget, kind: .amount)
