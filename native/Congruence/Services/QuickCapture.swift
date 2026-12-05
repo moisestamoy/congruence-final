@@ -64,12 +64,12 @@ final class QuickCapture {
 
     private var panel: CapturePanel?
     private var hotKey: GlobalHotKey?
-    private weak var store: TaskStore?
+    private weak var store: DiaryStore?
     private weak var finances: FinanceStore?
     /// Si el atajo quedó registrado. Falla si otra app ya usa la combinación.
     private(set) var isActive = false
 
-    func install(store: TaskStore, finances: FinanceStore) {
+    func install(store: DiaryStore, finances: FinanceStore) {
         self.store = store
         self.finances = finances
         guard hotKey == nil else { return }
@@ -133,14 +133,6 @@ final class QuickCapture {
     private func save(_ texto: String, asNote: Bool) {
         let limpio = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !limpio.isEmpty, let store else { close(); return }
-        // "- algo" o "t algo" es una tarea; con "#grupo" va a ese grupo.
-        if !asNote, let tarea = Self.task(from: limpio) {
-            let (text, grupo) = store.resolveHashtags(tarea)
-            store.addTask(text: text, priority: .normal, deadline: nil, groupId: grupo)
-            SoundEffects.shared.play(.pop, enabled: store.document.soundEnabled)
-            flyAway()
-            return
-        }
         // Un monto con pocas palabras es un gasto de hoy, salvo que pidas nota.
         if !asNote, let gasto = QuickExpense.parse(limpio), let finances {
             // Sale del banco que usaste la última vez, si separas por bancos:
@@ -185,17 +177,6 @@ final class QuickCapture {
         panel?.orderOut(nil)
     }
 
-    /// Lo que sigue a un guion o a una "t" suelta al empezar: una tarea.
-    static func task(from texto: String) -> String? {
-        for marca in ["- ", "-", "t ", "T "] where texto.hasPrefix(marca) {
-            // "-5 café" es un gasto mal escrito, no una tarea.
-            let resto = texto.dropFirst(marca.count).trimmingCharacters(in: .whitespaces)
-            guard let primera = resto.first, !primera.isNumber, !resto.isEmpty else { return nil }
-            return resto
-        }
-        return nil
-    }
-
     /// Las primeras palabras, sin cortar a mitad de una.
     static func title(from texto: String) -> String {
         let primera = texto.split(separator: "\n").first.map(String.init) ?? texto
@@ -236,21 +217,7 @@ private struct QuickCaptureView: View {
                 }
             }
 
-            if let tarea = QuickCapture.task(from: text.trimmingCharacters(in: .whitespaces)) {
-                // Se ve antes de guardarla, igual que el gasto.
-                HStack(spacing: 6) {
-                    Image(systemName: "circle")
-                        .foregroundStyle(Palette.accent)
-                    Text("Tarea: \(tarea)")
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                    Text("· ⌘Enter la guarda como nota")
-                        .foregroundStyle(Palette.textFaint)
-                }
-                .font(.system(size: 11, weight: .medium))
-                .padding(.leading, 26)
-                .transition(.opacity)
-            } else if let gasto = expense {
+            if let gasto = expense {
                 // Se ve antes de guardarlo: si no era un gasto, ⌘Enter.
                 HStack(spacing: 6) {
                     Image(systemName: "dollarsign.circle.fill")
@@ -264,7 +231,7 @@ private struct QuickCaptureView: View {
                 .padding(.leading, 26)
                 .transition(.opacity)
             } else {
-                Text("Enter lo guarda en el diario · \"- llamar a Tom\" crea una tarea · \"12 café\" anota un gasto · Esc cierra")
+                Text("Enter lo guarda en el diario · \"12 café\" anota un gasto · Esc cierra")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textFaint)
                     .padding(.leading, 26)

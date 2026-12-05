@@ -14,7 +14,7 @@ final class DayClock {
 
     /// El día de hábitos (`yyyy-MM-dd`, con el corte de las 5 de la mañana).
     private(set) var habitDay: String
-    /// El día del calendario, el de las tareas y las finanzas.
+    /// El día del calendario, el de las finanzas.
     private(set) var calendarDay: String
 
     /// Cambia con cualquiera de los dos. Leerlo en un `body` alcanza para que

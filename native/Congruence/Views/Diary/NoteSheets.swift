@@ -1,96 +1,5 @@
 import SwiftUI
 
-/// Editar una tarea: texto, tipo, fecha y grupo.
-struct TaskEditorSheet: View {
-    let task: TodoTask
-
-    @Environment(TaskStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var text: String
-    @State private var tier: TaskTier?
-    @State private var deadline: Date?
-    @State private var groupId: String?
-    @State private var confirmingDelete = false
-
-    init(task: TodoTask) {
-        self.task = task
-        _text = State(initialValue: task.text)
-        _tier = State(initialValue: task.tier)
-        _deadline = State(initialValue: task.deadline.map(FinDate.date))
-        _groupId = State(initialValue: task.groupId)
-    }
-
-    private var canSave: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Editar tarea").font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Palette.text)
-
-            field("Tarea") { DarkField(placeholder: "Qué hay que hacer", text: $text) }
-
-            field("Tipo") {
-                HStack(spacing: 8) {
-                    ForEach(TaskTier.allCases, id: \.self) { t in
-                        Chip(label: t.label,
-                             isSelected: tier == t,
-                             tint: Color.tint(t.hex),
-                             fillsWidth: true) { tier = t }
-                    }
-                }
-            }
-
-            field("Para cuándo") { DeadlineField(date: $deadline) }
-            field("Grupo") { GroupChips(groupId: $groupId) }
-
-            HStack(spacing: 10) {
-                Button("Borrar") { confirmingDelete = true }
-                    .buttonStyle(.pressable)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.negative)
-                Spacer()
-                Button("Cancelar") { dismiss() }
-                    .buttonStyle(.pressable)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.textMuted)
-                    .keyboardShortcut(.cancelAction)
-                Button("Guardar") {
-                    store.updateTask(task.id, text: text, tier: tier,
-                                     deadline: deadline.map(HabitDay.key), groupId: groupId)
-                    dismiss()
-                }
-                .buttonStyle(.pressable)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(canSave ? Palette.onAccent : Palette.textFaint)
-                .padding(.horizontal, 20)
-                .frame(height: 34)
-                .background(Capsule().fill(canSave ? Palette.accent : Palette.fill(0.06)))
-                .disabled(!canSave)
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(26)
-        .sheetWidth(460)
-        .background(Palette.base)
-        .confirmationDialog("¿Borrar esta tarea?", isPresented: $confirmingDelete) {
-            Button("Borrar", role: .destructive) {
-                store.removeTask(task.id)
-                dismiss()
-            }
-            Button("Cancelar", role: .cancel) {}
-        }
-    }
-
-    @ViewBuilder
-    private func field<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(label).microLabelStyle(Palette.textFaint, size: 9)
-            content()
-        }
-    }
-}
-
 /// Escribir una nota nueva, ahí mismo en el Diario.
 ///
 /// Antes era una ventana modal flotando encima de todo. Una nota no es un
@@ -102,7 +11,7 @@ struct NoteComposer: View {
     /// Cambia cuando algo de afuera pide empezar a escribir.
     var focusToken: Int = 0
 
-    @Environment(TaskStore.self) private var store
+    @Environment(DiaryStore.self) private var store
     @Environment(HabitStore.self) private var habits
     @Environment(FinanceStore.self) private var finances
 
@@ -117,7 +26,6 @@ struct NoteComposer: View {
     @State private var askingTakeaway = false
     @State private var takeawayText = ""
     @State private var actionText = ""
-    @State private var actionDate: Date?
     @FocusState private var writing: Bool
     @FocusState private var editingAction: Bool
     /// Cuánta ayuda mostrar: 0 ninguna, 1 frases de inicio, 2 palabras
@@ -250,8 +158,7 @@ struct NoteComposer: View {
     /// interferencia de una intención pendiente es que tenga plan. Por eso
     /// después de guardar se pregunta —una vez, y con "No" por defecto— si
     /// algo de eso necesita una próxima acción. Convertir cada preocupación en
-    /// tarea automáticamente sería enseñarte a no escribir lo que no quieres
-    /// convertir en obligación.
+    /// obligación automáticamente sería enseñarte a no escribir.
     /// La ayuda sube de nivel sola mientras la caja siga vacía.
     @ViewBuilder
     private var helpLadder: some View {
@@ -441,8 +348,8 @@ struct NoteComposer: View {
                     NoteField(placeholder: "¿Qué harás?", text: $actionText,
                               size: 13, weight: .medium)
                         .focused($editingAction)
+                        .onSubmit { createAction() }
                     HStack(spacing: 8) {
-                        DeadlineField(date: $actionDate)
                         Spacer()
                         Button("No hace falta") {
                             withAnimation(.smooth(duration: 0.2)) { askingAction = false }
@@ -450,7 +357,7 @@ struct NoteComposer: View {
                         .buttonStyle(.pressable)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Palette.textMuted)
-                        Button("Crear tarea") { createAction() }
+                        Button("Guardar paso") { createAction() }
                             .buttonStyle(.pressable)
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(actionText.trimmingCharacters(in: .whitespaces).isEmpty
@@ -504,7 +411,7 @@ struct NoteComposer: View {
 
     @ViewBuilder
     private var landingButtons: some View {
-        landingButton("Un paso", "arrow.right", hint: "Una acción concreta, a Tareas") {
+        landingButton("Un paso", "arrow.right", hint: "Una acción concreta, anotada al pie de la nota") {
             // Si al escribir apareció algo con forma de compromiso, la app
             // lo propone ya escrito.
             actionText = DiaryPrompt.findPromise(in: lastWritten) ?? ""
@@ -555,9 +462,6 @@ struct NoteComposer: View {
         let texto = actionText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !texto.isEmpty else { return }
         SoundEffects.shared.play(.bell, enabled: store.document.soundEnabled)
-        store.addTask(text: texto, priority: .normal,
-                      deadline: actionDate.map(HabitDay.key), groupId: nil,
-                      fromNote: savedId)
         store.setLanding(NoteLanding(kind: .step, text: texto), for: savedId)
         reset()
     }
@@ -601,7 +505,6 @@ struct NoteComposer: View {
             congruence: habits.congruence(on: key),
             habitsDone: aplicables.filter { $0.logs[key]?.completed == true }.count,
             habitsTotal: aplicables.count,
-            tasksDone: store.completedToday(),
             inDeficit: isToday
                 && FinanceEngine.today(doc: finances.document)?.status == .critical
         )
@@ -673,7 +576,6 @@ struct NoteComposer: View {
         savedId = nil
         lastWritten = ""
         actionText = ""
-        actionDate = nil
         askingAction = false
         askingTakeaway = false
         takeawayText = ""
@@ -695,7 +597,7 @@ struct NoteComposer: View {
 struct NoteCard: View {
     let note: DiaryNote
 
-    @Environment(TaskStore.self) private var store
+    @Environment(DiaryStore.self) private var store
     @State private var expanded = false
     @State private var title = ""
     @State private var content = ""

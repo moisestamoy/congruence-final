@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// El diario: lo que escribes de cada día. Tiene su propia página, fuera de
-/// Tareas, porque no es algo que se cumple ni se tacha.
+/// El diario: lo que escribes de cada día. No es algo que se cumple ni se tacha.
 struct DiaryView: View {
-    @Environment(TaskStore.self) private var store
+    @Environment(DiaryStore.self) private var store
     @Environment(HabitStore.self) private var habits
     /// La invitación a volverlo hábito se ofrece una vez.
     @AppStorage("diary.habitOffer.dismissed") private var offerDismissed = false

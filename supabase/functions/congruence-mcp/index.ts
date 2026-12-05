@@ -122,12 +122,11 @@ const MES = { type: "string", description: "Mes 'AAAA-MM' (vacío = mes actual).
 const herramientas: any[] = [
   {
     name: "resumen_dia",
-    description: "Cómo va un día (por defecto hoy): % de estabilidad, hábitos hechos y pendientes, racha, tareas prioritarias pendientes, tareas que vencen ese día y gasto del día.",
+    description: "Cómo va un día (por defecto hoy): % de estabilidad, hábitos hechos y pendientes, racha y gasto del día.",
     inputSchema: { type: "object", properties: { fecha: FECHA("hoy") } },
     run: (d: any, a: any) => {
       const dia = valida(a.fecha) ? a.fecha : hoyClave();
       const hs = (d.habits_data?.habits || []).filter((h: any) => !h.archived);
-      const tareas = (d.tasks_data?.tasks || []).filter((t: any) => !t.completed);
       return {
         fecha: dia,
         estabilidad: pct(estabilidad(hs, dia)),
@@ -144,10 +143,6 @@ const herramientas: any[] = [
             ...(h.weeklyTarget ? { semana: `${semana(h, dia)}/${h.weeklyTarget}` } : {}),
           };
         }),
-        prioritarias_pendientes: tareas.filter((t: any) => t.tier === "key").map((t: any) => t.text),
-        prioridades_de_la_semana: tareas.filter((t: any) => t.focus === "week").map((t: any) => t.text),
-        vencen_este_dia: tareas.filter((t: any) => t.deadline === dia).map((t: any) => t.text),
-        vencidas: tareas.filter((t: any) => t.deadline && t.deadline < dia).map((t: any) => ({ tarea: t.text, vencio: t.deadline })),
         gastado_este_dia: gastosDe(d.finances_data).filter((g: any) => g.date === dia).reduce((s: number, g: any) => s + Number(g.amount || 0), 0),
       };
     },
@@ -196,36 +191,6 @@ const herramientas: any[] = [
     },
   },
   {
-    name: "tareas",
-    description: "Tareas pendientes (o las hechas), con su tipo (prioritaria, no brain, secundaria), grupo y fecha límite. Se puede filtrar por grupo, por texto o solo prioritarias.",
-    inputSchema: { type: "object", properties: {
-      estado: { type: "string", enum: ["pendientes", "hechas"], description: "Por defecto, pendientes." },
-      solo_prioritarias: { type: "boolean" },
-      grupo: { type: "string", description: "Nombre del grupo." },
-      texto: { type: "string", description: "Busca en el texto de la tarea." },
-      prioridad: { type: "string", enum: ["semana", "mes"], description: "Solo las marcadas como prioridad de la semana o del mes." },
-    } },
-    run: (d: any, a: any) => {
-      const grupos = Object.fromEntries((d.tasks_data?.groups || []).map((g: any) => [g.id, g.name]));
-      const tipo: any = { key: "prioritaria", easy: "no brain", minor: "secundaria" };
-      const hechas = a.estado === "hechas";
-      return (d.tasks_data?.tasks || [])
-        .filter((t: any) => !!t.completed === hechas)
-        .filter((t: any) => !a.solo_prioritarias || t.tier === "key")
-        .filter((t: any) => !a.prioridad || t.focus === (a.prioridad === "mes" ? "month" : "week"))
-        .filter((t: any) => !a.grupo || (grupos[t.groupId] || "").toLowerCase().includes(String(a.grupo).toLowerCase()))
-        .filter((t: any) => !a.texto || String(t.text || "").toLowerCase().includes(String(a.texto).toLowerCase()))
-        .sort((x: any, y: any) => hechas ? (y.completedAt || 0) - (x.completedAt || 0) : (x.createdAt || 0) - (y.createdAt || 0))
-        .slice(0, 200)
-        .map((t: any) => ({
-          tarea: t.text, tipo: tipo[t.tier] || "sin clasificar", grupo: grupos[t.groupId] || null,
-          fecha_limite: t.deadline || null, en_curso: !!t.inProgress,
-          prioridad_de: t.focus === "week" ? "la semana" : t.focus === "month" ? "el mes" : null,
-          ...(hechas && t.completedAt ? { hecha: new Date(t.completedAt).toISOString().slice(0, 10) } : {}),
-        }));
-    },
-  },
-  {
     name: "notas",
     description: "Notas y entradas del diario, de la más reciente a la más vieja, opcionalmente filtradas por texto.",
     inputSchema: { type: "object", properties: {
@@ -240,7 +205,7 @@ const herramientas: any[] = [
         .slice(0, Math.min(50, Math.max(1, Number(a.limite) || 10)))
         .map((n: any) => ({ titulo: n.title || null, texto: n.content,
           fecha: n.createdAt ? new Date(n.createdAt).toISOString().slice(0, 10) : null,
-          // en qué terminó lo escrito: un paso (tarea), soltarlo, o la frase que se llevó
+          // en qué terminó lo escrito: un paso, soltarlo, o la frase que se llevó
           aterrizaje: n.landing ? (n.landing.kind === "step" ? "paso: " + n.landing.text : n.landing.kind === "release" ? "soltado" : n.landing.text) : null }));
     },
   },
@@ -288,28 +253,6 @@ const herramientas: any[] = [
         .sort((x: any, y: any) => (x.date < y.date ? 1 : -1))
         .slice(0, 300)
         .map((g: any) => ({ fecha: g.date, monto: g.amount, categoria: g.category, nota: g.note || null, banco: bancos[g.account] || null }));
-    },
-  },
-  {
-    name: "prioridades",
-    description: "Las prioridades de la semana y del mes: cuántas van hechas desde el lunes (o desde el día 1) y cuáles faltan, con su grupo.",
-    inputSchema: { type: "object", properties: {} },
-    run: (d: any) => {
-      const hoy = hoyClave();
-      const grupos = Object.fromEntries((d.tasks_data?.groups || []).map((g: any) => [g.id, g.name]));
-      const tareas = d.tasks_data?.tasks || [];
-      const ms = (dia: string) => new Date(dia + "T00:00:00Z").getTime();
-      const bloque = (foco: string, desde: string) => {
-        const suyas = tareas.filter((t: any) => t.focus === foco);
-        const pendientes = suyas.filter((t: any) => !t.completed).sort((x: any, y: any) => (x.createdAt || 0) - (y.createdAt || 0));
-        const hechas = suyas.filter((t: any) => t.completed && (t.completedAt || 0) >= ms(desde));
-        return {
-          desde, hechas: hechas.length, total: hechas.length + pendientes.length,
-          pendientes: pendientes.map((t: any) => ({ tarea: t.text, grupo: grupos[t.groupId] || null })),
-          hechas_lista: hechas.map((t: any) => t.text),
-        };
-      };
-      return { semana: bloque("week", lunes(hoy)), mes: bloque("month", hoy.slice(0, 8) + "01") };
     },
   },
   {
@@ -429,49 +372,6 @@ const herramientas: any[] = [
 // ── Escribir (solo con la clave de Claude) ──
 const escritura: any[] = [
   {
-    name: "agregar_tarea",
-    description: "Añade una tarea pendiente al final de la página de Tareas. Opcional: fecha límite, grupo (por nombre) y si es prioridad de la semana o del mes.",
-    inputSchema: { type: "object", required: ["texto"], properties: {
-      texto: { type: "string", description: "Lo que hay que hacer, en una línea." },
-      fecha_limite: { type: "string", description: "AAAA-MM-DD (opcional)." },
-      grupo: { type: "string", description: "Nombre de un grupo que ya exista (opcional)." },
-      prioridad: { type: "string", enum: ["semana", "mes"], description: "Marcarla como prioridad de la semana o del mes (opcional)." },
-    } },
-    run: (a: any) => escribir("tasks_data", (doc) => {
-      const texto = String(a.texto || "").replace(/\s*\n+\s*/g, " ").trim();
-      if (!texto) throw new Error("la tarea no tiene texto");
-      if (a.fecha_limite && !valida(a.fecha_limite)) throw new Error("fecha_limite debe ser AAAA-MM-DD");
-      const grupo = a.grupo ? elegir(doc.groups || [], (g: any) => g.name, a.grupo, "el grupo") : null;
-      doc.tasks = doc.tasks || [];
-      const lugares = [...doc.tasks, ...(doc.titles || [])].map((x: any) => Number(x.noteOrder)).filter((n) => !isNaN(n));
-      const tarea: any = {
-        id: crypto.randomUUID().toUpperCase(), text: texto, completed: false, completedAt: null, createdAt: Date.now(),
-        priority: null, deadline: a.fecha_limite || null, groupId: grupo?.id ?? null,
-        noteOrder: (lugares.length ? Math.max(...lugares) : -1) + 1,
-        ...(a.prioridad ? { focus: a.prioridad === "mes" ? "month" : "week" } : {}),
-      };
-      doc.tasks.push(tarea);
-      return { agregada: texto, grupo: grupo?.name ?? null, fecha_limite: tarea.deadline,
-        prioridad_de: a.prioridad === "mes" ? "el mes" : a.prioridad === "semana" ? "la semana" : null };
-    }),
-  },
-  {
-    name: "completar_tarea",
-    description: "Marca una tarea como hecha (o la devuelve a pendiente con hecha=false). Se busca por su texto; si coincide con varias, pide precisar.",
-    inputSchema: { type: "object", required: ["texto"], properties: {
-      texto: { type: "string", description: "El texto de la tarea, o una parte que la distinga." },
-      hecha: { type: "boolean", description: "Por defecto true." },
-    } },
-    run: (a: any) => escribir("tasks_data", (doc) => {
-      const hecha = a.hecha !== false;
-      const candidatas = (doc.tasks || []).filter((t: any) => !!t.completed !== hecha);
-      const t: any = elegir(candidatas, (x: any) => x.text, a.texto, hecha ? "la tarea pendiente" : "la tarea hecha");
-      t.completed = hecha;
-      t.completedAt = hecha ? Date.now() : null;
-      return { tarea: t.text, estado: hecha ? "hecha" : "pendiente" };
-    }),
-  },
-  {
     name: "marcar_habito",
     description: "Marca un hábito como cumplido en un día (por defecto hoy; el día empieza a las 5 AM), o lo desmarca con hecho=false. En un hábito de cantidad se pasa el valor. Los hábitos del Diario no se marcan: se cumplen escribiendo.",
     inputSchema: { type: "object", required: ["habito"], properties: {
@@ -566,10 +466,10 @@ async function manejar(msg: any, puedeEscribir: boolean) {
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, tareas y finanzas", version: "1.5.0" },
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, diario y finanzas", version: "1.6.0" },
       instructions: "Datos personales de Congruence. Responde en español neutro. " +
-        (puedeEscribir ? "Puedes añadir y completar tareas, marcar hábitos, anotar gastos y anotar el peso: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
-        "Las tareas pueden ser prioridad de la semana o del mes (campo prioridad_de), y los gastos llevan el banco del que salieron. " +
+        (puedeEscribir ? "Puedes marcar hábitos, anotar gastos y anotar el peso: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
+        "Congruence ya no lleva tareas ni recordatorios: eso vive fuera de la app. Los gastos llevan el banco del que salieron. " +
         "Un hábito marcado se_cumple_escribiendo_en_el_diario se cumple solo el día que hay una nota de verdad en el Diario, y cada nota " +
         "puede traer su aterrizaje (un paso, soltarlo, o una frase). Los pilares tienen punto A (dónde estás) y punto B (a dónde vas), y los hábitos pueden servir a uno. " +
         "Finanzas cuenta desde ciclo_empieza: antes de ese mes nada cuenta. " +

@@ -60,15 +60,13 @@ extension View {
 }
 
 /// El botón + de la barra del teléfono. Cada pantalla mira este número y,
-/// cuando sube, crea lo suyo: un hábito, un movimiento, una tarea.
+/// cuando sube, crea lo suyo: un hábito, un movimiento, una nota.
 private struct PhonePlusKey: EnvironmentKey {
-    static let defaultValue = PhonePlus(tick: 0, dictate: false)
+    static let defaultValue = PhonePlus(tick: 0)
 }
 
 struct PhonePlus: Equatable {
     var tick: Int
-    /// Mantener pulsado el + en Tareas: dictar en vez de escribir.
-    var dictate: Bool
 }
 
 extension EnvironmentValues {
@@ -90,7 +88,7 @@ extension AppSection {
 struct PhoneTabBar: View {
     @Binding var selection: AppSection
     var onLogin: () -> Void
-    var onPlus: (_ dictate: Bool) -> Void = { _ in }
+    var onPlus: () -> Void = {}
 
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
@@ -248,13 +246,7 @@ struct PhoneTabBar: View {
             .contentShape(Circle())
             .onTapGesture {
                 plusPressed += 1
-                onPlus(false)
-            }
-            .onLongPressGesture(minimumDuration: 0.35) {
-                // En Tareas, mantener pulsado dicta.
-                guard selection == .tasks, VoiceSupport.isAvailable else { return }
-                plusPressed += 1
-                onPlus(true)
+                onPlus()
             }
             .accessibilityLabel(plusLabel)
             .accessibilityAddTraits(.isButton)
@@ -264,7 +256,6 @@ struct PhoneTabBar: View {
         switch selection {
         case .habits:   return "Nuevo hábito"
         case .finances: return "Nuevo movimiento"
-        case .tasks:    return "Nueva tarea"
         case .diary:    return "Escribir en el diario"
         case .body, .stats, .settings: return ""
         }

@@ -16,7 +16,7 @@ struct RootView: View {
     /// detrás de él en vez de subir con él y robar media pantalla.
     @State private var keyboardUp = false
     /// Sube con cada toque del + de la barra; la pantalla visible lo atiende.
-    @State private var plus = PhonePlus(tick: 0, dictate: false)
+    @State private var plus = PhonePlus(tick: 0)
 
     private var section: Binding<AppSection> {
         Binding(
@@ -37,9 +37,7 @@ struct RootView: View {
                         .safeAreaInset(edge: .bottom, spacing: 0) {
                             if !keyboardUp {
                                 PhoneTabBar(selection: section, onLogin: { isLoggingIn = true },
-                                            onPlus: { dictar in
-                                                plus = PhonePlus(tick: plus.tick + 1, dictate: dictar)
-                                            })
+                                            onPlus: { plus = PhonePlus(tick: plus.tick + 1) })
                             }
                         }
                 } else {
@@ -98,7 +96,6 @@ struct RootView: View {
             switch section.wrappedValue {
             case .habits:   TodayView()
             case .finances: FinancesView()
-            case .tasks:    TasksView()
             case .diary:    DiaryView()
             case .body:     BodyView()
             case .stats:    StatsView()

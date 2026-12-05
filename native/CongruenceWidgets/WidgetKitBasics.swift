@@ -43,12 +43,6 @@ extension WidgetSnapshot {
             .init(id: "3", title: "Lectura", icon: "📚", color: "#818cf8", done: false, isDiary: false),
             .init(id: "4", title: "Nota diaria", icon: "📓", color: "#818cf8", done: false, isDiary: true),
         ],
-        week: .init(done: 3, total: 8, title: "Semana", items: [
-            .init(id: "a", text: "Proyecciones del mes", group: "Trabajo", color: "#a56ad4"),
-            .init(id: "b", text: "Definir el rol de operaciones", group: "Equipo", color: "#3b82c4"),
-            .init(id: "c", text: "Medir la asistencia", group: "Ventas", color: "#4caf7d"),
-        ]),
-        month: .init(done: 1, total: 3, title: "Mes", items: []),
         money: .init(amount: "€49", detail: "Quedan €1.470", over: false, progress: 0.06, footer: "Día 1 de 31"))
 }
 
@@ -175,31 +169,6 @@ struct ToggleHabitIntent: AppIntent {
             WidgetShared.write(snap)
         }
         WidgetShared.enqueue(WidgetAction(kind: .habit, id: habitId, day: snap.day, done: queda))
-        WidgetBell.ring()
-        return .result()
-    }
-}
-
-/// Tacha una prioridad de la semana o del mes.
-struct CompleteTaskIntent: AppIntent {
-    static var title: LocalizedStringResource = "Completar prioridad"
-    static var isDiscoverable = false
-
-    @Parameter(title: "Tarea") var taskId: String
-
-    init() {}
-    init(taskId: String) { self.taskId = taskId }
-
-    func perform() async throws -> some IntentResult {
-        var snap = WidgetShared.read()
-        for campo in [\WidgetSnapshot.week, \WidgetSnapshot.month] {
-            if snap[keyPath: campo].items.contains(where: { $0.id == taskId }) {
-                snap[keyPath: campo].items.removeAll { $0.id == taskId }
-                snap[keyPath: campo].done += 1
-            }
-        }
-        WidgetShared.write(snap)
-        WidgetShared.enqueue(WidgetAction(kind: .task, id: taskId, day: snap.day, done: true))
         WidgetBell.ring()
         return .result()
     }

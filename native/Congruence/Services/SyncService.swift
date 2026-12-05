@@ -65,7 +65,7 @@ final class SyncService {
 
     private let habits: HabitStore
     private let finances: FinanceStore
-    private let tasks: TaskStore
+    private let tasks: DiaryStore
     private let pillars: PillarStore
     /// Opcional: quien arma la app lo engancha después de crear el servicio.
     var whoop: WhoopStore?
@@ -187,7 +187,7 @@ final class SyncService {
         set { defaults.set(newValue, forKey: "sync.fin.forceApplied") }
     }
 
-    init(habits: HabitStore, finances: FinanceStore, tasks: TaskStore, pillars: PillarStore, auth: AuthService) {
+    init(habits: HabitStore, finances: FinanceStore, tasks: DiaryStore, pillars: PillarStore, auth: AuthService) {
         self.habits = habits
         self.finances = finances
         self.tasks = tasks
@@ -553,7 +553,7 @@ final class SyncService {
                     if let remote = fresh?.tasks,
                        case let .object(merged) = JSONMerge.threeWay(base: loadBase("tasks"), local: tasksDoc.json,
                                                                     remote: remote.json) {
-                        tasksDoc = TasksDocument(raw: merged)
+                        tasksDoc = DiaryDocument(raw: merged)
                     }
                     body["tasks_data"] = tasksDoc.json
                 }
@@ -655,7 +655,7 @@ final class SyncService {
     private struct Row {
         var habits: HabitsDocument?
         var finances: FinancesDocument?
-        var tasks: TasksDocument?
+        var tasks: DiaryDocument?
         /// `stats_data` tal cual, sin interpretar: acá sólo importan los pilares.
         var stats: [String: JSONValue]?
         /// `updated_at` en milisegundos (0 si no hay).
@@ -685,7 +685,7 @@ final class SyncService {
         }
         if let raw = row["tasks_data"] as? [String: Any], !raw.isEmpty {
             let json = try JSONSerialization.data(withJSONObject: raw)
-            let doc = try JSONDecoder().decode(TasksDocument.self, from: json)
+            let doc = try JSONDecoder().decode(DiaryDocument.self, from: json)
             backup(json, name: "tasks", hash: Self.hash(doc))
             out.tasks = doc
         }

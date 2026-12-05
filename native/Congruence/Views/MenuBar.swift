@@ -12,15 +12,14 @@ import SwiftUI
 /// buscarlo.
 ///
 /// Es un panel y no un menú: un menú de macOS no puede tener listas ni campos
-/// de escribir, y desde acá se ven y se añaden tareas y notas sin abrir la
+/// de escribir, y desde acá se marcan hábitos y se escriben notas sin abrir la
 /// ventana grande.
 struct MenuBarContent: View {
     enum Tab: String, CaseIterable {
-        case habitos, tareas, notas
+        case habitos, notas
         var label: String {
             switch self {
             case .habitos: return "Hábitos"
-            case .tareas:  return "Tareas"
             case .notas:   return "Notas"
             }
         }
@@ -28,7 +27,7 @@ struct MenuBarContent: View {
 
     @Environment(HabitStore.self) private var habits
     @Environment(FinanceStore.self) private var finances
-    @Environment(TaskStore.self) private var tasks
+    @Environment(DiaryStore.self) private var diary
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @AppStorage("menuBarTab") private var tabRaw = Tab.habitos.rawValue
 
@@ -45,7 +44,6 @@ struct MenuBarContent: View {
             Group {
                 switch tab {
                 case .habitos: MenuBarHabits()
-                case .tareas: MenuBarTasks()
                 case .notas:  MenuBarNotes()
                 }
             }
@@ -319,156 +317,12 @@ private struct MenuBarHabitRow: View {
     }
 }
 
-// MARK: - Tareas
-
-/// Lo pendiente, partido por tipo como en la app, y el mismo campo de
-/// escribir: pregunta tipo y grupo, entiende "#grupo".
-private struct MenuBarTasks: View {
-    @Environment(TaskStore.self) private var store
-    @State private var composing: TaskColumn?
-    @State private var dictating = false
-
-    var body: some View {
-        // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
-        let _ = DayClock.shared.stamp
-        let secciones = TaskStore.byTier(store.pending())
-        VStack(alignment: .leading, spacing: 10) {
-            if composing != nil {
-                TaskComposer(column: .pending, composing: $composing, compact: true,
-                             startWithVoice: dictating)
-            } else {
-                HStack(spacing: 6) {
-                    Button {
-                        dictating = false
-                        withAnimation(.smooth(duration: 0.18)) { composing = .pending }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "plus").font(.system(size: 10, weight: .bold))
-                            Text("Nueva tarea").font(.system(size: 12, weight: .semibold))
-                            Spacer()
-                        }
-                        .foregroundStyle(Palette.accent)
-                        .padding(.horizontal, 11)
-                        .frame(height: 34)
-                        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Palette.fill(0.05)))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressable)
-                    .keyboardShortcut("n", modifiers: .command)
-
-                    // Hablar en vez de escribir: lo dicho se vuelve tareas.
-                    if VoiceSupport.isAvailable {
-                        Button {
-                            dictating = true
-                            withAnimation(.smooth(duration: 0.18)) { composing = .pending }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "mic.fill").font(.system(size: 10, weight: .bold))
-                                Text("Dictar").font(.system(size: 12, weight: .semibold))
-                            }
-                            .foregroundStyle(Palette.onAccent)
-                            .padding(.horizontal, 12)
-                            .frame(height: 34)
-                            .background(RoundedRectangle(cornerRadius: Radius.row).fill(Palette.accent))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.pressable)
-                        .keyboardShortcut("d", modifiers: [.command, .shift])
-                        .help("Dictar tareas (⇧⌘D)")
-                    }
-                }
-            }
-
-            if secciones.isEmpty {
-                Text("Nada pendiente. Disfrútalo.")
-                    .font(.system(size: 13, weight: .light, design: .serif))
-                    .italic()
-                    .foregroundStyle(Palette.textFaint)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(secciones, id: \.tier) { entry in
-                            VStack(alignment: .leading, spacing: 2) {
-                                TierHeader(tier: entry.tier, count: entry.tasks.count)
-                                    .padding(.bottom, 2)
-                                ForEach(entry.tasks) { task in
-                                    MenuBarTaskRow(task: task)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 320)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-private struct MenuBarTaskRow: View {
-    let task: TodoTask
-
-    @Environment(TaskStore.self) private var store
-    @State private var done = false
-
-    var body: some View {
-        HStack(spacing: 9) {
-            Button(action: complete) {
-                ZStack {
-                    Circle()
-                        .stroke(done ? tint : Palette.hairline, lineWidth: 1.5)
-                    Circle().fill(tint).scaleEffect(done ? 1 : 0.01).opacity(done ? 1 : 0)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 7, weight: .black))
-                        .foregroundStyle(Palette.onAccent)
-                        .opacity(done ? 1 : 0)
-                }
-                .frame(width: 15, height: 15)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .help("Completar")
-
-            Text(task.text)
-                .font(.system(size: 12))
-                .foregroundStyle(done ? Palette.textFaint : Palette.text)
-                .strikethrough(done, color: Palette.textFaint)
-                .lineLimit(2)
-
-            Spacer(minLength: 6)
-
-            if task.tier == nil {
-                QuickTierButtons(taskId: task.id)
-                    .scaleEffect(0.85, anchor: .trailing)
-            } else if let g = store.group(task.groupId) {
-                GroupTag(group: g)
-            }
-        }
-        .padding(.vertical, 5)
-        .contentShape(Rectangle())
-    }
-
-    private var tint: Color { task.tier.map { Color.tint($0.hex) } ?? Palette.accent }
-
-    /// Primero se llena el círculo, después la fila se va: igual que en la app.
-    private func complete() {
-        guard !done else { return }
-        SoundEffects.shared.play(.bell, enabled: store.document.soundEnabled)
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { done = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            withAnimation(.smooth(duration: 0.3)) { store.toggleTask(task.id) }
-        }
-    }
-}
-
 // MARK: - Notas
 
-/// Las notas de hoy y un campo para escribir otra. Sólo palabras: ni tareas
+/// Las notas de hoy y un campo para escribir otra. Sólo palabras: ni pendientes
 /// ni dinero acá, igual que en el Diario.
 private struct MenuBarNotes: View {
-    @Environment(TaskStore.self) private var store
+    @Environment(DiaryStore.self) private var store
     @State private var draft = ""
     @FocusState private var writing: Bool
 

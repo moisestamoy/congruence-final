@@ -115,7 +115,7 @@ struct FreshStartSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text("Tareas, diario y pilares no se tocan. Antes de borrar queda una copia en tu equipo, en la carpeta de respaldos.")
+                Text("Diario y pilares no se tocan. Antes de borrar queda una copia en tu equipo, en la carpeta de respaldos.")
                     .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                     .fixedSize(horizontal: false, vertical: true)
             }

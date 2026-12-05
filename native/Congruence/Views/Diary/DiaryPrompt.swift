@@ -2,14 +2,13 @@ import Foundation
 
 /// Los hechos del día, ya reconstruidos por la app.
 ///
-/// El usuario no debería tener que acordarse de cuántos hábitos cumplió ni de
-/// cuántas tareas cerró: eso ya está guardado. Se muestran como contexto y lo
+/// El usuario no debería tener que acordarse de cuántos hábitos cumplió: eso
+/// ya está guardado. Se muestran como contexto y lo
 /// único que se le pide es la interpretación.
 struct DiaryFacts {
     var congruence: Int          // -1 si está en pausa
     var habitsDone: Int
     var habitsTotal: Int
-    var tasksDone: Int
     /// Sólo cuando hay algo que decir: el día proyecta déficit.
     var inDeficit: Bool
 
@@ -19,9 +18,6 @@ struct DiaryFacts {
         var out: [String] = []
         if congruence >= 0 && habitsTotal > 0 {
             out.append("Congruencia \(congruence)% · \(habitsDone)/\(habitsTotal) hábitos")
-        }
-        if tasksDone > 0 {
-            out.append("\(tasksDone) tarea\(tasksDone == 1 ? "" : "s") cerrada\(tasksDone == 1 ? "" : "s")")
         }
         if inDeficit {
             out.append("Hoy en déficit")
@@ -75,9 +71,9 @@ struct DiaryPrompt {
     /// Para cuando no sabes qué escribir y lo pides.
     ///
     /// Preguntas sobre cómo estás, no sobre lo que debes. Una versión anterior
-    /// empezaba por las tareas en curso y el mes en rojo, y en vez de vaciar
+    /// empezaba por los pendientes y el mes en rojo, y en vez de vaciar
     /// la cabeza la llenaba de pendientes: justo lo contrario de este lugar.
-    /// Nada de tareas, dinero ni hábitos aquí. Eso tiene su momento después.
+    /// Nada de pendientes, dinero ni hábitos aquí. Eso tiene su momento después.
     static let gentleQuestions: [SweepQuestion] = [
         .init(question: "¿Cómo estás ahora mismo, en una palabra?", topic: "Ahora"),
         .init(question: "¿Qué sientes en el cuerpo en este momento?", topic: "Cuerpo"),
@@ -120,10 +116,6 @@ struct DiaryPrompt {
 
         if missing.count > 1 && facts.congruence > 0 {
             return DiaryPrompt(text: "Quedaron \(missing.count) sin cumplir. ¿Cuál dolió más?")
-        }
-
-        if facts.congruence == 0 && facts.tasksDone > 0 {
-            return DiaryPrompt(text: "Cerraste tareas pero no marcaste ningún hábito. ¿Qué pasó?")
         }
 
         if facts.congruence == 0 {

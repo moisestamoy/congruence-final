@@ -7,7 +7,6 @@ struct CongruenceWidgets: WidgetBundle {
     var body: some Widget {
         RingWidget()
         TodayWidget()
-        WeekWidget()
         WriteWidget()
     }
 }
@@ -15,7 +14,6 @@ struct CongruenceWidgets: WidgetBundle {
 private enum Deep {
     static let habits = URL(string: "congruence://habits")!
     static let diary = URL(string: "congruence://diary")!
-    static let week = URL(string: "congruence://tasks/semana")!
     static let finances = URL(string: "congruence://finances")!
 }
 
@@ -153,84 +151,6 @@ private struct HabitRow: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(habit.done ? color.opacity(0.16) : Color.primary.opacity(0.06)))
         .contentShape(Rectangle())
-    }
-}
-
-// MARK: - Semana
-
-struct WeekWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "CongruenceWeek", provider: SnapshotProvider()) { entry in
-            WeekWidgetView(snap: entry.snapshot)
-                .congruenceBackground(entry.snapshot)
-                .widgetURL(Deep.week)
-        }
-        .configurationDisplayName("Semana")
-        .description("Tus prioridades de la semana y cuánto llevas. Se tachan desde aquí.")
-        .supportedFamilies([.systemMedium, .systemLarge])
-    }
-}
-
-private struct WeekWidgetView: View {
-    let snap: WidgetSnapshot
-    @Environment(\.widgetFamily) private var family
-    @Environment(\.widgetRenderingMode) private var mode
-
-    var body: some View {
-        let foco = snap.week
-        let limit = family == .systemLarge ? 9 : 3
-        let accent = mode == .fullColor ? WidgetPalette.level(snap.level) : Color.primary
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline) {
-                MicroLabel(text: "Semana")
-                Spacer()
-                if foco.total > 0 {
-                    Text("\(foco.done) de \(foco.total)")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.09))
-                    Capsule().fill(accent)
-                        .frame(width: foco.total == 0 ? 0 : geo.size.width * CGFloat(foco.done) / CGFloat(foco.total))
-                }
-            }
-            .frame(height: 3)
-            .widgetAccentable()
-
-            if foco.items.isEmpty {
-                Text(foco.total > 0 ? "Todo lo de la semana está hecho." : "Marca una tarea con !s para verla aquí.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .frame(maxHeight: .infinity, alignment: .center)
-            } else {
-                ForEach(foco.items.prefix(limit)) { item in
-                    HStack(spacing: 7) {
-                        Button(intent: CompleteTaskIntent(taskId: item.id)) {
-                            Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1.5)
-                                .frame(width: 14, height: 14)
-                                .frame(width: 20, height: 20)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Text(item.text)
-                            .font(.system(size: 12, weight: .medium))
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        if !item.group.isEmpty {
-                            Text(item.group)
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(mode == .fullColor ? Color(hex: item.color) : .secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-        }
     }
 }
 

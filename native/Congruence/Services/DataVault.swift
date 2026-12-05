@@ -14,7 +14,7 @@ enum DataVault {
         var label: String {
             switch self {
             case .habits:   return "Hábitos"
-            case .tasks:    return "Tareas y Diario"
+            case .tasks:    return "Diario"
             case .finances: return "Finanzas"
             case .pillars:  return "Pilares"
             case .all:      return "Todo"
@@ -102,8 +102,8 @@ enum DataVault {
         throw VaultError.unreadable
     }
 
-    static func readTasks(_ url: URL) throws -> TasksDocument {
-        guard let doc = try? JSONDecoder().decode(TasksDocument.self, from: Data(contentsOf: url)) else {
+    static func readTasks(_ url: URL) throws -> DiaryDocument {
+        guard let doc = try? JSONDecoder().decode(DiaryDocument.self, from: Data(contentsOf: url)) else {
             throw VaultError.unreadable
         }
         return doc
@@ -137,10 +137,10 @@ enum DataVault {
     ///
     /// Primero se lee todo y recién después se cambia algo: una copia a medio
     /// leer no deja la app con un documento sí y otro no.
-    static func restore(_ backup: Backup, habits: HabitStore, tasks: TaskStore,
+    static func restore(_ backup: Backup, habits: HabitStore, tasks: DiaryStore,
                         finances: FinanceStore, pillars: PillarStore) throws {
         var h: HabitsDocument?
-        var t: TasksDocument?
+        var t: DiaryDocument?
         var f: FinancesDocument?
         var p: PillarsDocument?
 
@@ -171,7 +171,7 @@ enum DataVault {
 
     /// Copia los cuatro archivos locales, tal cual están.
     @discardableResult
-    static func snapshot(habits: HabitStore, tasks: TaskStore,
+    static func snapshot(habits: HabitStore, tasks: DiaryStore,
                          finances: FinanceStore, pillars: PillarStore) -> URL {
         let carpeta = folder.appendingPathComponent("antes-de-restaurar-\(stamp())", isDirectory: true)
         try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
@@ -185,7 +185,7 @@ enum DataVault {
     // MARK: - Exportar
 
     /// Todo en un solo JSON, con los mismos nombres que usa la nube.
-    static func export(habits: HabitsDocument, tasks: TasksDocument,
+    static func export(habits: HabitsDocument, tasks: DiaryDocument,
                        finances: FinancesDocument, pillars: PillarsDocument) -> Data? {
         func objeto<T: Encodable>(_ valor: T) -> Any {
             guard let data = try? JSONEncoder().encode(valor),

@@ -16,7 +16,7 @@ struct SettingsView: View {
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
     @Environment(FinanceStore.self) private var finances
-    @Environment(TaskStore.self) private var tasks
+    @Environment(DiaryStore.self) private var tasks
     @Environment(HabitStore.self) private var habits
     @Environment(PillarStore.self) private var pillars
     @Environment(\.isCompact) private var isCompact
@@ -52,7 +52,7 @@ struct SettingsView: View {
                     }
                     divider
                     #endif
-                    row("Sonidos", detail: "Al completar una tarea o guardar una nota.") {
+                    row("Sonidos", detail: "Al guardar una nota o anotar un movimiento.") {
                         Toggle("", isOn: Binding(get: { tasks.document.soundEnabled },
                                                  set: { _ in tasks.toggleSound() }))
                             .labelsHidden()
@@ -96,7 +96,7 @@ struct SettingsView: View {
                 }
 
                 section("Datos") {
-                    row("Exportar todo", detail: vaultNote ?? "Hábitos, tareas, diario, finanzas y pilares en un solo archivo.") {
+                    row("Exportar todo", detail: vaultNote ?? "Hábitos, diario, finanzas y pilares en un solo archivo.") {
                         action("Exportar…", action: export)
                     }
                     divider
@@ -188,7 +188,7 @@ struct SettingsView: View {
     private func restoreScope(_ copia: DataVault.Backup) -> String {
         switch copia.kind {
         case .habits:   return "Tus hábitos y sus marcas"
-        case .tasks:    return "Tus tareas y tu diario"
+        case .tasks:    return "Tu diario"
         case .finances: return "Tus finanzas"
         case .pillars:  return "Tus pilares"
         case .all:      return "Todo"

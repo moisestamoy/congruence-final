@@ -16,20 +16,6 @@ struct WidgetSnapshot: Codable, Equatable {
         var isDiary: Bool
     }
 
-    struct Priority: Codable, Equatable, Identifiable {
-        var id: String
-        var text: String
-        var group: String
-        var color: String
-    }
-
-    struct Focus: Codable, Equatable {
-        var done = 0
-        var total = 0
-        var title = ""
-        var items: [Priority] = []
-    }
-
     struct Money: Codable, Equatable {
         /// "€49", ya con la moneda.
         var amount = ""
@@ -48,8 +34,6 @@ struct WidgetSnapshot: Codable, Equatable {
     var level = 1
     var streak = 0
     var habits: [Habit] = []
-    var week = Focus()
-    var month = Focus()
     var money = Money()
 
     static let empty = WidgetSnapshot()
@@ -57,7 +41,7 @@ struct WidgetSnapshot: Codable, Equatable {
 
 /// Un toque hecho en un widget, a la espera de que la app lo aplique.
 struct WidgetAction: Codable, Equatable {
-    enum Kind: String, Codable { case habit, task }
+    enum Kind: String, Codable { case habit }
     var kind: Kind
     var id: String
     var day: String

@@ -121,7 +121,7 @@ do {
     check(nota(2026, 12, 2, 12).day == "2026-12-02", "una nota de mediodía no se mueve")
     check(nota(2026, 12, 2, 23).day == "2026-12-02", "ni una de la noche")
 
-    let ts = TaskStore(fileURL: tmp.appendingPathComponent("tasks-\(UUID().uuidString).json"))
+    let ts = DiaryStore(fileURL: tmp.appendingPathComponent("tasks-\(UUID().uuidString).json"))
     var doc = ts.document
     doc.notes = [nota(2026, 12, 2, 1), nota(2026, 12, 2, 13)]
     ts.adoptRemote(doc)
@@ -270,322 +270,28 @@ do {
     check(!um.canUndo, "una versión nueva de la nube vacía el deshacer")
 
     let url = tmp.appendingPathComponent(UUID().uuidString + ".json")
-    let t = TaskStore(fileURL: url)
-    t.addTasks([(text: "uno", groupId: nil, tier: nil, deadline: nil),
-                (text: "dos", groupId: nil, tier: nil, deadline: nil)])
-    let id = t.document.tasks[0].id
-    check(!um.canUndo, "escribir tareas no se anota")
-    t.toggleTask(id)
-    check(t.pending().count == 1, "completada")
-    um.undo()
-    check(t.pending().count == 2, "deshacer la reabre")
-    t.removeTask(id)
-    check(t.document.tasks.count == 1, "borrada")
-    um.undo()
-    check(t.document.tasks.count == 2 && t.document.tasks[0].id == id, "deshacer la devuelve en su lugar")
-    um.redo()
-    check(t.document.tasks.count == 1, "rehacer la vuelve a borrar")
+    let t = DiaryStore(fileURL: url)
     t.addNote(title: "n", content: "una nota larga para el diario de hoy")
     let nota = t.document.notes[0].id
     t.removeNote(nota)
     um.undo()
     check(t.document.notes.count == 1, "deshacer devuelve la nota")
 
+    // La app ya no muestra tareas, pero las que haya en el documento (de la
+    // web o de antes) viajan intactas: escribir una nota no las borra.
+    let viejo = tmp.appendingPathComponent(UUID().uuidString + ".json")
+    try? Data(##"{"tasks":[{"id":"a","text":"vieja","completed":false}],"groups":[{"id":"g","name":"G","color":"#fff"}],"notes":[],"soundEnabled":true}"##.utf8).write(to: viejo)
+    let v = DiaryStore(fileURL: viejo)
+    v.addNote(title: "n", content: "otra nota larga para el diario de hoy")
+    check(v.document.raw["tasks"]?.arrayValue?.count == 1, "las tareas guardadas no se pierden al escribir")
+    check(v.document.raw["groups"]?.arrayValue?.count == 1, "ni sus grupos")
+    check(v.document.notes.count == 1, "y la nota queda")
+
     // El tope: no se guardan más de treinta pasos.
     for _ in 0..<40 { s.toggle("a", on: "2026-12-05") }
     var pasos = 0
     while um.canUndo && pasos < 100 { um.undo(); pasos += 1 }
     check(pasos <= UndoCenter.limit, "no más de \(UndoCenter.limit) pasos guardados")
-}
-
-// MARK: - La página de Tareas
-
-do {
-    // Texto ↔ renglones.
-    check(PageText.parse("○ comprar pan").text == "comprar pan", "casilla abierta")
-    check(PageText.parse("● listo").kind == .task(done: true), "casilla hecha")
-    check(PageText.parse("25nov").kind == .title, "renglón suelto es título")
-    check(PageText.parse("○sin espacio").text == "sin espacio", "casilla sin espacio")
-    check(PageText.parse("○ uno ").text == "uno ", "no recorta el espacio final mientras escribes")
-    let l = PageLine(id: "a", kind: .task(done: false), text: "x")
-    check(PageText.render(l) == "○ x", "se escribe con su casilla")
-
-    // Los ids siguen a los renglones.
-    var n = 0
-    let nuevo = { () -> String in n += 1; return "n\(n)" }
-    check(PageText.carry(old: ["a", "b", "c"], ids: ["1", "2", "3"], new: ["a", "b", "", "c"], makeId: nuevo) == ["1", "2", "n1", "3"], "Enter al final de un renglón")
-    check(PageText.carry(old: ["○ abc"], ids: ["1"], new: ["○ ", "○ abc"], makeId: nuevo) == ["n2", "1"], "Enter al principio: el texto conserva su id")
-    check(PageText.carry(old: ["○ abc"], ids: ["1"], new: ["○ ab", "○ c"], makeId: nuevo) == ["1", "n3"], "partir un renglón")
-    check(PageText.carry(old: ["a", "b", "c"], ids: ["1", "2", "3"], new: ["a", "c"], makeId: nuevo) == ["1", "3"], "borrar el del medio")
-    check(PageText.carry(old: ["a", "b"], ids: ["1", "2"], new: ["ab"], makeId: nuevo) == ["1"], "unir dos renglones")
-    check(PageText.carry(old: ["a", "a", "a"], ids: ["1", "2", "3"], new: ["a", "a"], makeId: nuevo).count == 2, "renglones repetidos")
-    check(PageText.carry(old: [], ids: [], new: ["x"], makeId: nuevo) == ["n4"], "desde vacío")
-
-    // Pegar una nota de fuera.
-    check(PageText.importing("- [ ] uno\n- [x] dos\nTítulo", intoTask: false, atBlankLine: true) == "○ uno\n● dos\nTítulo", "pegar una lista de Notas")
-    check(PageText.importing("uno\ndos\n\ntres", intoTask: true, atBlankLine: false) == "uno\n○ dos\n○ tres", "pegar dentro de una casilla")
-    check(PageText.importing("hola", intoTask: true, atBlankLine: false) == "hola", "pegar una palabra no cambia nada")
-    check(PageText.exporting("25nov\n○ a\n● b") == "25nov\n- [ ] a\n- [x] b", "copiar saca casillas legibles")
-
-    // Guardar la página en el almacén.
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cg-page-\(UUID().uuidString).json")
-    let t = TaskStore(fileURL: url)
-    let anto = t.addGroup(name: "AntoEcom", color: "#e05252")
-    t.applyPage([
-        PageLine(id: "t1", kind: .title, text: "25nov"),
-        PageLine(id: "a", kind: .task(done: false), text: "uno"),
-        PageLine(id: "b", kind: .task(done: false), text: "dos"),
-        PageLine(id: "vacia", kind: .task(done: false), text: ""),
-        PageLine(id: "t2", kind: .title, text: "antoecom"),
-        PageLine(id: "c", kind: .task(done: false), text: "tres"),
-    ], known: [])
-    check(t.document.tasks.count == 3, "tres tareas; la casilla vacía no se guarda")
-    check(t.document.titles.count == 2, "dos títulos aparte de las tareas")
-    check(t.pending().count == 3, "los títulos no son tareas")
-    check(t.document.tasks.first { $0.id == "c" }?.groupId == anto, "bajo el título de un grupo, la tarea es de ese grupo")
-    check(t.document.tasks.first { $0.id == "a" }?.groupId == nil, "bajo una fecha no tiene grupo")
-    check(t.pageLines().map(\.id) == ["t1", "a", "b", "t2", "c"], "la página vuelve en el mismo orden")
-
-    var pagina = t.pageLines()
-    pagina[1].kind = .task(done: true)
-    pagina[2].text = "dos cambiado"
-    t.applyPage(pagina, known: Set(pagina.map(\.id)))
-    check(t.document.tasks.first { $0.id == "a" }?.completed == true, "marcar en la página completa la tarea")
-    check(t.document.tasks.first { $0.id == "b" }?.text == "dos cambiado", "el texto se actualiza")
-    check(t.pageLines().map(\.id) == ["t1", "a", "b", "t2", "c"], "lo marcado se queda en su sitio")
-    check(t.pending().count == 2, "y ya no cuenta como pendiente")
-
-    // Algo que llegó de otro equipo y la página no conocía: no se borra.
-    t.addTask(text: "de otro lado", priority: .normal, deadline: nil, groupId: nil)
-    let conocidas = Set(pagina.map(\.id))
-    pagina.removeAll { $0.id == "b" || $0.id == "a" }
-    t.applyPage(pagina, known: conocidas)
-    check(!t.document.tasks.contains { $0.id == "b" }, "borrar el renglón de una pendiente la borra")
-    check(t.document.tasks.contains { $0.id == "a" && $0.completed }, "borrar el renglón de una hecha no borra la tarea")
-    check(!t.pageLines().contains { $0.id == "a" }, "pero deja de verse en la página")
-    check(t.document.tasks.contains { $0.text == "de otro lado" }, "lo que la página no conocía sigue ahí")
-    check(t.pageLines().last?.text == "de otro lado", "y aparece al final")
-
-    // Guardar lo mismo dos veces no cuenta como cambio.
-    var cambios = 0
-    t.onLocalChange = { cambios += 1 }
-    let igual = t.pageLines()
-    t.applyPage(igual, known: Set(igual.map(\.id)))
-    t.applyPage(igual, known: Set(igual.map(\.id)))
-    check(cambios <= 1, "guardar la página sin cambios no sube nada")
-
-    // Una casilla que pasa a ser título deja de ser tarea.
-    var otra = t.pageLines()
-    let i = otra.firstIndex { $0.id == "c" }!
-    otra[i].kind = .title
-    t.applyPage(otra, known: Set(otra.map(\.id)))
-    check(!t.document.tasks.contains { $0.id == "c" } && t.document.titles.contains { $0.id == "c" }, "quitar la casilla la vuelve título")
-
-    // La primera vez, la página se arma con los grupos como títulos.
-    let url2 = FileManager.default.temporaryDirectory.appendingPathComponent("cg-page-\(UUID().uuidString).json")
-    let s2 = TaskStore(fileURL: url2)
-    let g = s2.addGroup(name: "Juano", color: "#5b8dd9")
-    s2.addTasks([(text: "suelta", groupId: nil, tier: nil, deadline: nil),
-                 (text: "j1", groupId: g, tier: nil, deadline: nil),
-                 (text: "j2", groupId: g, tier: nil, deadline: nil)])
-    s2.seedPageIfNeeded()
-    check(s2.pageLines().map(\.text) == ["suelta", "Juano", "j1", "j2"], "la página arranca como se veía la nota")
-    s2.seedPageIfNeeded()
-    check(s2.document.titles.count == 1, "armarla dos veces no duplica títulos")
-    let nueva = s2.insertNoteLine("j3", groupId: g, after: s2.document.tasks.first { $0.text == "j1" }?.id)
-    check(nueva != nil && s2.pageLines().map(\.text) == ["suelta", "Juano", "j1", "j3", "j2"], "una prioridad escrita en Semana cae en su lugar")
-}
-
-// MARK: - La página, tecleando
-
-do {
-    let e = FakeEditor()
-    check(e.text == "○ ", "la página vacía ofrece una casilla")
-    e.type("uno\ndos")
-    check(e.text == "○ uno\n○ dos", "Enter en una casilla abre otra casilla")
-    e.type("\n")
-    check(e.lines.last == "○ ", "casilla nueva vacía")
-    e.type("\n")
-    check(e.lines.last == "", "Enter en una casilla vacía sale de la lista")
-    e.type("25nov\n")
-    check(e.lines.suffix(2) == ["25nov", ""], "Enter en texto normal sigue con texto normal")
-    e.type("[] llamar")
-    check(e.lines.last == "○ llamar", "[] y espacio crea una casilla")
-    e.type("\n\n- pan\nleche")
-    check(e.lines.suffix(2) == ["– pan", "– leche"], "guion y espacio crea una lista, y Enter la sigue")
-    e.type("\n\n* a")
-    check(e.lines.last == "• a", "asterisco y espacio crea viñetas")
-
-    // Sangría.
-    e.type("\t")
-    check(e.lines.last == "\t• a", "Tab sangra un ítem de lista")
-    e.type("\nb")
-    check(e.lines.last == "\t• b", "Enter conserva la sangría")
-    e.type("\n\n")
-    check(e.lines.last == "• ", "Enter en un ítem sangrado vacío primero quita la sangría")
-    e.type("\n")
-    check(e.lines.last == "", "y otro Enter sale de la lista")
-    e.end(of: 0)
-    e.type("\t\t\t\t\t")
-    check(e.lines[0] == "\t\t\t○ uno", "la sangría tiene tope")
-    e.select(5)
-    e.backspace(); e.backspace(); e.backspace()
-    check(e.lines[0] == "○ uno", "borrar al principio quita la sangría de a una")
-    e.backspace()
-    check(e.lines[0] == "uno", "y después quita la casilla")
-    e.core.perform(.check)
-    check(e.lines[0] == "○ uno", "el botón de casilla la pone")
-    e.core.perform(.check)
-    check(e.lines[0] == "uno", "y la quita")
-    e.core.perform(.check)
-
-    // El cursor no se queda delante de la casilla.
-    e.select(0)
-    check(e.pageSelection.location == 2, "el cursor salta al texto de la casilla")
-
-    // Marcar.
-    e.core.toggleDone(at: 0)
-    check(e.lines[0] == "● uno", "marcar cambia la casilla")
-    check(e.core.currentLines()[0].kind == .task(done: true), "y la línea queda hecha")
-    e.core.toggleDone(at: 0)
-
-    // Estilos.
-    let fecha = e.lines.firstIndex(of: "25nov")!
-    e.end(of: fecha)
-    check(e.core.currentLines()[fecha].style == .body, "un renglón suelto es texto normal")
-    e.core.perform(.style(.heading))
-    check(e.core.currentLines()[fecha].style == .heading, "encabezado")
-    e.type("\nx")
-    check(e.core.currentLines()[fecha + 1].style == .body, "después de un encabezado viene cuerpo")
-    e.backspace(); e.backspace()
-    e.end(of: 1)
-    e.core.perform(.style(.title))
-    check(e.lines[1] == "dos" && e.core.currentLines()[1].style == .title, "título quita la casilla")
-    e.core.perform(.check)
-    check(e.lines[1] == "○ dos", "y la casilla vuelve")
-
-    // Negrita.
-    e.select(2, 3)
-    e.core.perform(.mark(PageMark.bold))
-    check(e.core.currentLines()[0].marks == [PageMark(loc: 0, len: 3, flags: 1)], "negrita sobre la selección")
-    e.select(3, 1)
-    e.core.perform(.mark(PageMark.italic))
-    check(e.core.currentLines()[0].marks.count == 3, "cursiva encima de negrita parte los tramos")
-    e.select(2, 3)
-    e.core.perform(.mark(PageMark.italic))
-    e.core.perform(.mark(PageMark.italic))
-    e.core.perform(.mark(PageMark.bold))
-    check(e.core.currentLines()[0].marks.isEmpty, "quitar negrita y cursiva deja el texto limpio")
-    e.end(of: 0)
-    e.core.perform(.mark(PageMark.bold))
-    e.type("X")
-    check(e.core.currentLines()[0].marks == [PageMark(loc: 3, len: 1, flags: 1)], "negrita sin selección vale para lo próximo que escribas")
-    e.type("Y")
-    check(e.core.currentLines()[0].marks == [PageMark(loc: 3, len: 2, flags: 1)], "y sigue mientras escribes")
-
-    // Mover un renglón: el id va con el texto.
-    let antes = e.core.currentLines()
-    e.end(of: 0)
-    e.core.perform(.moveDown)
-    let despues = e.core.currentLines()
-    check(despues[1].id == antes[0].id && despues[1].text == antes[0].text && despues[0].id == antes[1].id, "bajar un renglón lo cambia con el de abajo, con su id")
-    check(despues[1].marks == antes[0].marks, "y con su negrita")
-    e.core.perform(.moveUp)
-    check(e.core.currentLines().map(\.id) == antes.map(\.id), "subirlo lo devuelve")
-
-    // Borrar un renglón y que vuelva (⌘Z): es la misma línea.
-    let id1 = e.core.currentLines()[1].id
-    let l1 = e.lines[1]
-    let inicio = (e.lines[0] as NSString).length + 1
-    e.select(inicio, (l1 as NSString).length + 1)
-    e.backspace()
-    check(!e.core.currentLines().contains { $0.id == id1 }, "renglón borrado")
-    e.select(inicio)
-    e.storage.replaceCharacters(in: NSRange(location: inicio, length: 0), with: l1 + "\n")
-    e.core.textChanged()
-    check(e.core.currentLines()[1].id == id1, "si vuelve igual, vuelve con su id")
-}
-
-do {
-    // Guardar y volver a cargar: nada cambia y nada se pierde.
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("cg-page-\(UUID().uuidString).json")
-    let store = TaskStore(fileURL: url)
-    let g = store.addGroup(name: "Juano", color: "#5b8dd9")
-    let e = FakeEditor(store: store)
-    e.type("Plan")
-    e.core.perform(.style(.title))
-    e.type("\nJuano")
-    e.core.perform(.style(.heading))
-    e.type("\n[] llamar a Kevin\nmandar reporte\n\n- nota suelta")
-    e.end(of: 2)
-    e.select(e.pageSelection.location - 5, 5)
-    e.core.perform(.mark(PageMark.bold))
-    e.end(of: 3)
-    e.type("\t")
-    e.save()
-    check(store.pending().count == 2, "dos tareas guardadas")
-    check(store.document.titles.count == 3, "título, encabezado y un ítem de lista aparte")
-    check(store.document.tasks.allSatisfy { $0.groupId == g }, "bajo el encabezado Juano, las tareas son de Juano")
-    let kevin = store.document.tasks.first { $0.text == "llamar a Kevin" }
-    check(kevin?.pageMarks == [PageMark(loc: 9, len: 5, flags: 1)], "la negrita se guarda aparte; el texto queda limpio")
-    check(store.document.tasks.first { $0.text == "mandar reporte" }?.pageIndent == 1, "la sangría se guarda")
-    let texto = e.text
-    let ids = e.core.currentLines().map(\.id)
-    e.core.sync(from: store.pageLines())
-    check(e.text == texto && e.core.currentLines().map(\.id) == ids, "volver a leer lo guardado no mueve nada")
-
-    let otra = FakeEditor(store: store)
-    check(otra.text == texto, "otra ventana abre la misma página")
-    check(PageText.settled(otra.core.currentLines()) == PageText.settled(e.core.currentLines()), "con los mismos estilos y negritas")
-    check(otra.core.currentLines()[0].style == .title && otra.core.currentLines()[1].style == .heading, "título y encabezado sobreviven")
-
-    // Algo que llega de fuera mientras la página está abierta.
-    store.addTask(text: "desde el Notch", priority: .normal, deadline: nil, groupId: nil)
-    e.core.sync(from: store.pageLines())
-    check(e.lines.last == "○ desde el Notch", "una tarea añadida por fuera aparece al final")
-
-    // Borrar todo no deja la página sin casilla, y deshacer devuelve las tareas enteras.
-    let idKevin = kevin!.id
-    e.select(0, (e.text as NSString).length)
-    e.backspace()
-    check(e.text == "○ ", "borrar todo deja una casilla")
-    e.save()
-    check(store.pending().isEmpty, "y las tareas se van")
-    e.storage.replaceCharacters(in: NSRange(location: 0, length: e.storage.length), with: texto)
-    e.core.textChanged()
-    e.save()
-    let vuelta = store.document.tasks.first { $0.id == idKevin }
-    check(vuelta != nil && vuelta?.groupId == g, "al volver el texto, la tarea vuelve con su id y su grupo")
-}
-
-// MARK: - La bandeja del Notch
-
-do {
-    let base = FileManager.default.temporaryDirectory.appendingPathComponent("cg-inbox-\(UUID().uuidString)", isDirectory: true)
-    try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-    let store = TaskStore(fileURL: base.appendingPathComponent("tasks.json"))
-    store.applyPage([PageLine(id: "t", kind: .title, text: "Hoy", style: .heading),
-                     PageLine(id: "a", kind: .task(done: false), text: "ya estaba")], known: [])
-    let dir = TaskInbox.folder(base: base)
-    func deja(_ nombre: String, _ json: String) {
-        try? json.data(using: .utf8)!.write(to: dir.appendingPathComponent(nombre + ".json"))
-    }
-    deja("001", #"{"action":"add","id":"n1","text":"desde el Notch","deadline":"2026-12-02"}"#)
-    deja("002", #"{"action":"add","id":"n1","text":"desde el Notch"}"#)
-    deja("003", #"{"action":"done","id":"a","done":true}"#)
-    deja("004", #"{"action":"done","id":"a","done":true}"#)
-    deja("005", "esto no es una orden")
-    TaskInbox.drain(into: store, base: base)
-    check(store.document.tasks.filter { $0.id == "n1" }.count == 1, "la tarea del Notch entra una sola vez aunque la orden se repita")
-    check(store.document.tasks.first { $0.id == "n1" }?.deadline == "2026-12-02", "con su fecha")
-    check(store.pageLines().last?.id == "n1", "y va al final de la página")
-    check(store.document.tasks.first { $0.id == "a" }?.completed == true, "marcar dos veces la deja hecha, no la devuelve")
-    check((try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.isEmpty == true, "la bandeja queda vacía, también de lo que no se entiende")
-    deja("006", #"{"action":"done","id":"n1","done":false}"#)
-    deja("007", #"{"action":"deadline","id":"n1"}"#)
-    TaskInbox.drain(into: store, base: base)
-    check(store.document.tasks.first { $0.id == "n1" }?.completed == false, "pendiente sigue pendiente")
-    check(store.document.tasks.first { $0.id == "n1" }?.deadline == nil, "quitar la fecha")
 }
 
 // MARK: - WHOOP

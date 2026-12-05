@@ -8,7 +8,7 @@ struct DataNotice: View {
 
     @Environment(HabitStore.self) private var habits
     @Environment(FinanceStore.self) private var finances
-    @Environment(TaskStore.self) private var tasks
+    @Environment(DiaryStore.self) private var tasks
     @Environment(PillarStore.self) private var pillars
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
@@ -17,7 +17,7 @@ struct DataNotice: View {
     private var unreadable: [String] {
         var partes: [String] = []
         if habits.isUntrusted { partes.append("tus hábitos") }
-        if tasks.isUntrusted { partes.append("tus tareas y notas") }
+        if tasks.isUntrusted { partes.append("tu diario") }
         if finances.isUntrusted { partes.append("tus finanzas") }
         if pillars.isUntrusted { partes.append("tus pilares") }
         return partes

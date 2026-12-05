@@ -5,7 +5,7 @@ import WidgetKit
 /// compartida y aplica lo que se tocó desde un widget.
 enum WidgetBridge {
     @MainActor
-    static func snapshot(habits: HabitStore, tasks: TaskStore, finances: FinanceStore) -> WidgetSnapshot {
+    static func snapshot(habits: HabitStore, finances: FinanceStore) -> WidgetSnapshot {
         let hoy = HabitDay.key(HabitDay.current())
         var snap = WidgetSnapshot()
         snap.day = hoy
@@ -16,20 +16,8 @@ enum WidgetBridge {
             .init(id: $0.id, title: $0.title, icon: $0.icon ?? "", color: $0.color,
                   done: $0.log(on: hoy)?.completed == true, isDiary: $0.isDiary)
         }
-        snap.week = focus(.week, tasks: tasks)
-        snap.month = focus(.month, tasks: tasks)
         snap.money = money(finances.document)
         return snap
-    }
-
-    @MainActor
-    private static func focus(_ foco: TaskFocus, tasks: TaskStore) -> WidgetSnapshot.Focus {
-        let cuenta = tasks.focusCount(foco)
-        let items = tasks.noteLines().filter { $0.focus == foco }.prefix(12).map { t -> WidgetSnapshot.Priority in
-            let g = tasks.group(t.groupId)
-            return .init(id: t.id, text: t.text, group: g?.name ?? "", color: g?.color ?? "#8b918f")
-        }
-        return .init(done: cuenta.done, total: cuenta.total, title: foco.label, items: Array(items))
     }
 
     private static func money(_ doc: FinancesDocument) -> WidgetSnapshot.Money {
@@ -64,7 +52,7 @@ enum WidgetBridge {
 
     /// Lo que se tocó en un widget mientras la app no miraba.
     @MainActor
-    static func drainInbox(habits: HabitStore, tasks: TaskStore) {
+    static func drainInbox(habits: HabitStore) {
         let pendientes = WidgetShared.drainInbox()
         guard !pendientes.isEmpty else { return }
         for accion in pendientes {
@@ -81,15 +69,11 @@ enum WidgetBridge {
                 } else {
                     habits.toggle(h.id, on: accion.day)
                 }
-            case .task:
-                if tasks.document.tasks.contains(where: { $0.id == accion.id && !$0.completed }) {
-                    tasks.toggleTask(accion.id)
-                }
             }
         }
     }
 
-    /// `congruence://habits`, `…/diary`, `…/tasks/semana`, `…/finances`.
+    /// `congruence://habits`, `…/diary`, `…/finances`.
     static func open(_ url: URL) {
         guard url.scheme == "congruence" else { return }
         let destino: AppSection
@@ -97,11 +81,6 @@ enum WidgetBridge {
         case "diary":
             destino = .diary
             UserDefaults.standard.set(true, forKey: "diary.writeNow")
-        case "tasks":
-            destino = .tasks
-            if let tab = url.pathComponents.dropFirst().first {
-                UserDefaults.standard.set(tab, forKey: "tasks.pendingTab")
-            }
         case "finances": destino = .finances
         default:         destino = .habits
         }
@@ -112,14 +91,13 @@ enum WidgetBridge {
 /// Invisible: mira los datos y, cuando el resumen cambia, lo publica.
 struct WidgetSync: View {
     @Environment(HabitStore.self) private var habits
-    @Environment(TaskStore.self) private var tasks
     @Environment(FinanceStore.self) private var finances
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // Depende del día: si cambia con la app abierta, se vuelve a dibujar.
         let _ = DayClock.shared.stamp
-        let snap = WidgetBridge.snapshot(habits: habits, tasks: tasks, finances: finances)
+        let snap = WidgetBridge.snapshot(habits: habits, finances: finances)
         Color.clear
             // Se publica cuando el resumen deja de cambiar un segundo: escribir
             // una nota no reescribe el archivo ni recarga los widgets letra
@@ -130,7 +108,7 @@ struct WidgetSync: View {
                 WidgetBridge.publish(snap)
             }
             .onChange(of: scenePhase, initial: true) { _, fase in
-                if fase == .active { WidgetBridge.drainInbox(habits: habits, tasks: tasks) }
+                if fase == .active { WidgetBridge.drainInbox(habits: habits) }
                 // Al irse la app no se espera: lo último queda publicado.
                 else { WidgetBridge.publish(snap) }
             }
@@ -138,10 +116,10 @@ struct WidgetSync: View {
             // Un toque en un widget del escritorio: la app lo aplica ya.
             .onReceive(DistributedNotificationCenter.default().publisher(
                 for: Notification.Name(WidgetShared.inboxNotification))) { _ in
-                WidgetBridge.drainInbox(habits: habits, tasks: tasks)
+                WidgetBridge.drainInbox(habits: habits)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                WidgetBridge.drainInbox(habits: habits, tasks: tasks)
+                WidgetBridge.drainInbox(habits: habits)
             }
             #endif
     }

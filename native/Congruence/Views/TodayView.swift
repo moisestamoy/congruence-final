@@ -16,7 +16,7 @@ enum RingLayout: String {
 
 struct TodayView: View {
     @Environment(HabitStore.self) private var store
-    @Environment(TaskStore.self) private var tasks
+    @Environment(DiaryStore.self) private var diary
     @Environment(WhoopStore.self) private var whoop
     @AppStorage("section") private var sectionRaw = AppSection.habits.rawValue
     @Environment(\.isCompact) private var isCompact
@@ -553,7 +553,7 @@ struct TodayView: View {
         }
         guard ahora >= 100, antes < 100,
               nudgedDay != todayKey,
-              tasks.notes(on: HabitDay.current()).isEmpty
+              diary.notes(on: HabitDay.current()).isEmpty
         else { return }
         nudgedDay = todayKey
         withAnimation(.smooth(duration: 0.35)) { showCloseNudge = true }
