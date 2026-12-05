@@ -345,6 +345,7 @@ struct MetricCards: View {
 
     @State private var editingBalance = false
     @State private var draft = ""
+    @State private var confirmingIncome = false
     @Environment(\.isCompact) private var isCompact
 
     private func money(_ n: Double) -> String { Money.format(n, doc: doc) }
@@ -356,8 +357,18 @@ struct MetricCards: View {
             .first?.days.last?.balance ?? 0
     }
 
-    private var currentBalance: Double {
-        doc.config.actualBalanceDisplay ?? doc.config.initialBalance
+    /// Lo que tienes hoy de verdad: tus bancos, sin lo que falta cobrar.
+    private var holdings: FinanceEngine.Holdings { FinanceEngine.holdings(doc: doc) }
+    private var currentBalance: Double { holdings.today }
+
+    /// Los ingresos sin confirmar hasta fin de este mes.
+    private var pending: [FinanceEngine.PendingIncome] { FinanceEngine.pendingIncome(doc: doc) }
+
+    /// Lo que falta pagar de ESTE mes según el plan: fijos y diario.
+    private var commitments: Double {
+        let c = FinanceEngine.calendar.dateComponents([.year, .month], from: Date())
+        return FinanceEngine.months(from: c.year!, c.month!, horizon: 1, doc: doc).first
+            .map { FinanceEngine.stats(for: $0, doc: doc).planRemaining } ?? 0
     }
 
     private var currentSaved: Double {
@@ -448,62 +459,94 @@ struct MetricCards: View {
             .animation(.smooth(duration: 0.5), value: text)
     }
 
+    /// Lo de hoy en grande; lo que esperas, debajo y dicho como lo que es.
+    /// Antes lo grande era la proyección a fin de mes y un ingreso contaba
+    /// al llegar su fecha: daba la sensación de tener plata que no había entrado.
     private var projectedCard: some View {
-        FinCard {
+        let h = holdings
+        let porCobrar = pending.reduce(0) { $0 + $1.event.amount }
+        let compromisos = commitments
+        let libre = h.today - compromisos
+        return FinCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    label("Saldo proyectado fin de mes")
+                    label("Tienes hoy")
                     Spacer()
-                    Image(systemName: projectedEnd >= 0 ? "arrow.up.right" : "arrow.down.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(projectedEnd >= 0 ? FinPalette.accent : FinPalette.expense)
-                }
-                bigNumber((projectedEnd < 0 ? "-" : "") + money(projectedEnd),
-                          color: projectedEnd >= 0 ? Palette.text : FinPalette.expense)
-
-                Divider().overlay(Palette.fill(0.05))
-
-                HStack {
-                    Text("Saldo actual").microLabelStyle(Palette.textFaint.opacity(0.8), size: 9)
-                    Spacer()
-                    if editingBalance {
-                        HStack(spacing: 6) {
-                            TextField("", text: $draft)
-                                .textFieldStyle(.plain)
-                                .fieldKind(.signed)
-                                .font(.system(size: 12, design: .monospaced))
-                                .padding(.horizontal, 8)
-                                .frame(width: 110, height: 24)
-                                .background(Palette.fill(0.08), in: RoundedRectangle(cornerRadius: Radius.inner))
-                                .onSubmit(commitBalance)
-                            Button("✓", action: commitBalance).buttonStyle(.pressable)
-                                .foregroundStyle(FinPalette.income)
-                                .accessibilityLabel("Guardar saldo")
-                            Button("✕") { editingBalance = false }.buttonStyle(.pressable)
-                                .foregroundStyle(Palette.textFaint)
-                                .keyboardShortcut(.cancelAction)
-                                .accessibilityLabel("Cancelar")
-                        }
-                        .font(.system(size: 12, weight: .bold))
-                    } else {
-                        Button {
-                            draft = String(format: "%g", currentBalance)
+                    Button {
+                        if h.usesAccounts { onEditAccounts() } else {
+                            draft = String(format: "%g", h.today)
                             editingBalance = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(money(currentBalance)).monospacedDigit()
-                                Image(systemName: "pencil").font(.system(size: 9))
-                            }
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.textMuted)
                         }
-                        .buttonStyle(.pressable)
-                        .help("Corrige tu saldo real de hoy")
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Palette.textFaint)
+                            .frame(width: 22, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .help(h.usesAccounts ? "Corrige el saldo de tus bancos" : "Corrige tu saldo real de hoy")
+                    .accessibilityLabel("Corregir saldo")
+                }
+                bigNumber((h.today < 0 ? "-" : "") + money(h.today),
+                          color: h.today >= 0 ? Palette.text : FinPalette.expense)
+
+                if editingBalance {
+                    HStack(spacing: 6) {
+                        TextField("", text: $draft)
+                            .textFieldStyle(.plain)
+                            .fieldKind(.signed)
+                            .font(.system(size: 12, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .frame(width: 110, height: 24)
+                            .background(Palette.fill(0.08), in: RoundedRectangle(cornerRadius: Radius.inner))
+                            .onSubmit(commitBalance)
+                        Button("✓", action: commitBalance).buttonStyle(.pressable)
+                            .foregroundStyle(FinPalette.income)
+                            .accessibilityLabel("Guardar saldo")
+                        Button("✕") { editingBalance = false }.buttonStyle(.pressable)
+                            .foregroundStyle(Palette.textFaint)
+                            .keyboardShortcut(.cancelAction)
+                            .accessibilityLabel("Cancelar")
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                }
+
+                if porCobrar > 0 {
+                    VStack(spacing: 6) {
+                        HoldingsBar(have: max(0, h.today), pending: porCobrar)
+                        HStack {
+                            Text("En tus cuentas").microLabelStyle(Palette.textFaint, size: 8)
+                            Spacer()
+                            Button { confirmingIncome = true } label: {
+                                HStack(spacing: 4) {
+                                    Text("Falta cobrar \(money(porCobrar))")
+                                        .font(.system(size: 10, weight: .bold)).monospacedDigit()
+                                    Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold))
+                                }
+                                .foregroundStyle(FinPalette.income)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressable)
+                            .help("Marca lo que ya entró")
+                        }
                     }
                 }
 
                 // Cada banco con su saldo de hoy; o la invitación a separarlos.
                 AccountBalancesList(doc: doc, onEdit: onEditAccounts)
+
+                Divider().overlay(Palette.fill(0.05))
+
+                VStack(spacing: 6) {
+                    outlook("Compromisos del mes", "− " + money(compromisos), Palette.textMuted)
+                    outlook("Libre hoy, sin contar cobros", (libre < 0 ? "-" : "") + money(libre),
+                            libre < 0 ? FinPalette.expense : Palette.text, strong: true)
+                    if porCobrar > 0 {
+                        outlook("Si cobras todo", (libre + porCobrar < 0 ? "-" : "") + money(libre + porCobrar),
+                                Palette.textMuted)
+                    }
+                }
 
                 if doc.monthlyGoal > 0 {
                     let reached = stats.net >= doc.monthlyGoal
@@ -521,6 +564,17 @@ struct MetricCards: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $confirmingIncome) { PendingIncomeSheet() }
+    }
+
+    private func outlook(_ nombre: String, _ valor: String, _ color: Color, strong: Bool = false) -> some View {
+        HStack {
+            Text(nombre).font(.system(size: 11)).foregroundStyle(Palette.textMuted).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(valor).font(.system(size: 11, weight: strong ? .bold : .semibold)).monospacedDigit()
+                .foregroundStyle(color)
+                .contentTransition(.numericText())
         }
     }
 
@@ -561,10 +615,15 @@ struct MetricCards: View {
                 .font(.system(size: 11))
                 .monospacedDigit()
                 .labelStyle(TightLabel())
-                if !futuro && stats.planRemaining > 0 {
-                    Text("Al cierre del mes: \(stats.net < 0 ? "-" : "+")\(money(stats.net))")
-                        .font(.system(size: 10)).monospacedDigit()
-                        .foregroundStyle(Palette.textFaint)
+                if !futuro && (stats.planRemaining > 0 || stats.incomePending > 0) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if stats.incomePending > 0 {
+                            Text("Por cobrar: \(money(stats.incomePending))")
+                        }
+                        Text("Al cierre del mes\(stats.incomePending > 0 ? ", si cobras" : ""): \(stats.net < 0 ? "-" : "+")\(money(stats.net))")
+                    }
+                    .font(.system(size: 10)).monospacedDigit()
+                    .foregroundStyle(Palette.textFaint)
                 }
             }
         }
@@ -658,6 +717,27 @@ struct MetricCards: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "Ver metas y aportes", onOpenGoals)
         .help("Metas de ahorro y aportes")
+    }
+}
+
+/// Lo que ya tienes frente a lo que falta cobrar, en una sola línea.
+private struct HoldingsBar: View {
+    let have: Double
+    let pending: Double
+
+    var body: some View {
+        let total = max(have + pending, 1)
+        GeometryReader { geo in
+            HStack(spacing: 2) {
+                Capsule().fill(Palette.text.opacity(0.75))
+                    .frame(width: max(4, (geo.size.width - 2) * have / total))
+                Capsule().fill(FinPalette.income.opacity(0.28))
+            }
+        }
+        .frame(height: 5)
+        .animation(.smooth(duration: 0.6), value: have)
+        .animation(.smooth(duration: 0.6), value: pending)
+        .accessibilityHidden(true)
     }
 }
 

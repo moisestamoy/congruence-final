@@ -23,7 +23,7 @@ struct SavingsGoalsSheet: View {
     /// El patrimonio del año: el saldo de hoy más lo aportado este año. Igual
     /// que la web, el saldo cuenta como parte de lo construido.
     private var annualSaved: Double {
-        let saldo = doc.config.actualBalanceDisplay ?? doc.config.initialBalance
+        let saldo = FinanceEngine.holdings(doc: doc).today
         let año = cal.component(.year, from: Date())
         return saldo + doc.savingsEntries
             .filter { $0.parsedDate.map { cal.component(.year, from: $0) } == año }

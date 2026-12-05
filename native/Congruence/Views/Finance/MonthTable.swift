@@ -128,7 +128,11 @@ struct MonthTable: View {
                     .foregroundStyle(Palette.textFaint.opacity(0.8))
             }
 
+            // Un ingreso que todavía no confirmaste se ve más tenue: es plan.
             amountCell(day.income, color: FinPalette.income) { onOpenDay(day.date) }
+                .opacity(day.income > 0 && FinanceEngine.events(doc: doc, on: day.date)
+                    .contains { $0.type == .income && !doc.config.isReceived($0.id, on: day.date) } ? 0.45 : 1)
+                .help(day.income > 0 ? "Más tenue: todavía no lo marcaste como recibido" : "")
             amountCell(out, color: FinPalette.expense) { onOpenDay(day.date) }
 
             // El atajo a 0 es para decir "ese día no gasté": con un gasto

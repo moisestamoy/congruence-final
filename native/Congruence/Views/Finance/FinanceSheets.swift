@@ -79,6 +79,16 @@ struct DayDetailsSheet: View {
                 ForEach(items) { tx in
                     Button { editing = tx } label: { row(tx, color: color) }
                         .buttonStyle(.pressable)
+                        .contextMenu {
+                            // Sólo desde el día en que debía entrar: antes no hay nada que confirmar.
+                            if tx.type == .income, tx.source == .event, date <= FinDate.todayKey(),
+                               date >= (store.document.config.confirmIncomeSince ?? FinancialConfig.confirmIncomeDefault) {
+                                let recibido = store.document.config.isReceived(tx.id, on: date)
+                                Button(recibido ? "Todavía no entró" : "Ya entró") {
+                                    store.setReceived(!recibido, eventId: tx.id, date: date)
+                                }
+                            }
+                        }
                 }
             }
         }
@@ -105,6 +115,14 @@ struct DayDetailsSheet: View {
                 .help("Se repite el día \(tx.date.suffix(2)) de cada mes")
             }
             Spacer()
+            if tx.type == .income, tx.source == .event {
+                let recibido = store.document.config.isReceived(tx.id, on: date)
+                Text(recibido ? "Recibido" : "Por cobrar")
+                    .font(.system(size: 9, weight: .bold)).textCase(.uppercase)
+                    .foregroundStyle(recibido ? FinPalette.income : Palette.textMuted)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background((recibido ? FinPalette.income : Palette.textMuted).opacity(0.12), in: Capsule())
+            }
             Text((tx.type == .income ? "+" : "-") + Money.format(tx.amount, doc: store.document))
                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                 .foregroundStyle(color)
@@ -113,6 +131,116 @@ struct DayDetailsSheet: View {
         .background(color.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.row))
         .overlay(RoundedRectangle(cornerRadius: Radius.row).stroke(color.opacity(0.12), lineWidth: 1))
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Lo que falta cobrar
+
+/// Los ingresos planificados que todavía no entraron. Un ingreso cuenta como
+/// plata tuya cuando lo marcas acá, no cuando llega su fecha.
+struct PendingIncomeSheet: View {
+    @Environment(FinanceStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    /// El banco elegido para cada ingreso, antes de confirmarlo.
+    @State private var bancos: [String: String] = [:]
+
+    private var doc: FinancesDocument { store.document }
+
+    var body: some View {
+        let lista = FinanceEngine.pendingIncome(doc: doc)
+        let hoy = FinDate.todayKey()
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Falta cobrar")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Palette.text)
+                    Text("Cuenta como tuyo cuando lo marcas").microLabelStyle(Palette.textFaint, size: 9)
+                }
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.textMuted)
+                        .frame(width: 28, height: 28)
+                        .background(Palette.fill(0.05), in: Circle())
+                }
+                .buttonStyle(.pressable)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Cerrar")
+            }
+            .padding(.bottom, 20)
+
+            if lista.isEmpty {
+                Text("Todo lo de este mes ya entró.")
+                    .font(.system(size: 13)).foregroundStyle(Palette.textFaint)
+                    .frame(maxWidth: .infinity).padding(.vertical, 24)
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(lista) { item in fila(item, hoy: hoy) }
+                }
+            }
+        }
+        #if os(iOS)
+        // En el teléfono la hoja es más alta que la lista: que empiece arriba.
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.medium, .large])
+        #endif
+        .padding(26)
+        .sheetWidth(440)
+        .background(Palette.base)
+    }
+
+    private func fila(_ item: FinanceEngine.PendingIncome, hoy: String) -> some View {
+        let e = item.event
+        let llego = item.date <= hoy
+        let fecha = DateFormatter.es("d 'de' MMMM").string(from: FinDate.date(item.date))
+        let cuentas = doc.config.accounts
+        let elegido = bancos[item.id] ?? e.account
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(e.category.isEmpty ? "Ingreso" : e.category)
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.text)
+                    Text(llego ? (item.date == hoy ? "Se esperaba hoy" : "Se esperaba el \(fecha)")
+                               : "Se espera el \(fecha)")
+                        .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
+                }
+                Spacer()
+                Text("+" + Money.format(e.amount, doc: doc))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(FinPalette.income.opacity(llego ? 1 : 0.55))
+            }
+            if llego {
+                if !cuentas.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(cuentas) { c in
+                                Chip(label: c.name, isSelected: elegido == c.id, tint: FinPalette.income) {
+                                    bancos[item.id] = c.id
+                                }
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
+                Button {
+                    withAnimation(.smooth(duration: 0.3)) {
+                        store.setReceived(true, eventId: e.id, date: item.date, account: elegido)
+                    }
+                } label: {
+                    Text(cuentas.isEmpty || elegido != nil ? "Ya entró" : "Ya entró, sin banco")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(FinPalette.income)
+                        .frame(maxWidth: .infinity).frame(height: 30)
+                        .background(FinPalette.income.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.inner))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+            }
+        }
+        .padding(12)
+        .background(Palette.nested, in: RoundedRectangle(cornerRadius: Radius.row))
+        .overlay(RoundedRectangle(cornerRadius: Radius.row).stroke(Palette.hairlineFaint, lineWidth: 1))
     }
 }
 

@@ -885,5 +885,62 @@ do {
     check(FinancesDocument.merged(base: base, local: local, remote: local) == local, "iguales: no cambia nada")
 }
 
+// MARK: - Ingresos por confirmar
+
+seccion("Ingresos por confirmar")
+do {
+    let hoy = HabitDay.formatter.date(from: "2026-12-10")!
+    var doc = FinancesDocument.empty
+    var cfg = doc.config
+    cfg.accounts = [BankAccount(id: "rev", name: "Revolut", balance: 1000)]
+    cfg.accountsSince = "2026-12-01"
+    cfg.confirmIncomeSince = "2026-12-05"
+    doc.config = cfg
+    var viejo = FinancialEvent(id: "viejo", date: "2026-12-02", type: .income, amount: 300, category: "", isRecurring: false)
+    viejo.account = "rev"
+    var sueldo = FinancialEvent(id: "sueldo", date: "2026-12-08", type: .income, amount: 4000, category: "", isRecurring: false)
+    sueldo.account = "rev"
+    let futuro = FinancialEvent(id: "extra", date: "2026-12-20", type: .income, amount: 500, category: "", isRecurring: false)
+    doc.events = [viejo, sueldo, futuro]
+
+    var h = FinanceEngine.holdings(doc: doc, now: hoy)
+    check(h.usesAccounts && h.today == 1300, "lo anterior a la fecha de corte ya cuenta; el sueldo sin confirmar no: \(h.today)")
+    var p = FinanceEngine.pendingIncome(doc: doc, now: hoy)
+    check(p.map(\.event.id) == ["sueldo", "extra"], "falta cobrar el atrasado y el que viene: \(p.map(\.event.id))")
+    let mes = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: doc, today: hoy)[0]
+    var s = FinanceEngine.stats(for: mes, doc: doc, today: "2026-12-10")
+    check(s.incomeSoFar == 300 && s.incomePending == 4500 && s.income == 4800,
+          "el flujo hasta hoy sólo tiene lo confirmado: \(s.incomeSoFar) / \(s.incomePending)")
+
+    // Lo confirmas: entra al banco y deja de faltar.
+    cfg = doc.config; cfg.receivedIncome = ["sueldo|2026-12"]; doc.config = cfg
+    h = FinanceEngine.holdings(doc: doc, now: hoy)
+    p = FinanceEngine.pendingIncome(doc: doc, now: hoy)
+    s = FinanceEngine.stats(for: FinanceEngine.months(from: 2026, 12, horizon: 1, doc: doc, today: hoy)[0], doc: doc, today: "2026-12-10")
+    check(h.today == 5300 && p.map(\.event.id) == ["extra"] && s.incomeSoFar == 4300,
+          "confirmado, suma al banco: \(h.today), falta \(p.map(\.event.id))")
+
+    // Sin banco: confirmado va a "sin asignar", no a lo que tienes.
+    var suelto = doc; suelto.events[1].account = nil
+    h = FinanceEngine.holdings(doc: suelto, now: hoy)
+    check(h.today == 1300 && h.unassigned == 4000, "sin banco queda aparte: \(h.today) + \(h.unassigned)")
+
+    // Sin bancos: el saldo de la planilla menos lo que no entró.
+    var plano = FinancesDocument.empty
+    var c2 = plano.config; c2.initialBalance = 1000; c2.monthlyFixedBudget = 0; c2.confirmIncomeSince = "2026-12-05"; plano.config = c2
+    plano.events = [FinancialEvent(id: "s", date: "2026-12-08", type: .income, amount: 4000, category: "", isRecurring: false)]
+    h = FinanceEngine.holdings(doc: plano, now: hoy)
+    check(!h.usesAccounts && h.today == 1000, "sin bancos, lo no cobrado se resta de la planilla: \(h.today)")
+
+    // Dos dispositivos confirman ingresos distintos: quedan los dos.
+    var a = doc, b = doc
+    cfg = a.config; cfg.receivedIncome = ["sueldo|2026-12", "x|2026-12"]; a.config = cfg
+    cfg = b.config; cfg.receivedIncome = ["sueldo|2026-12", "y|2026-12"]; b.config = cfg
+    let m = FinancesDocument.merged(base: doc, local: a, remote: b)
+    check(m.config.receivedIncome == ["sueldo|2026-12", "x|2026-12", "y|2026-12"],
+          "las confirmaciones de cada dispositivo se suman: \(m.config.receivedIncome.sorted())")
+    check(m.config.accounts.count == 1, "y la configuración sigue entera")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

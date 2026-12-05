@@ -158,7 +158,10 @@ enum FinanceEngine {
         // Tope de dos años: un rango absurdo no cuelga la pantalla.
         var pasos = 0
         while dia <= fin, pasos < 740 {
-            for e in prep.events(on: HabitDay.key(dia)) {
+            let clave = HabitDay.key(dia)
+            for e in prep.events(on: clave) {
+                // Un ingreso que todavía no confirmaste no está en ningún banco.
+                if e.type == .income, !prep.config.isReceived(e.id, on: clave) { continue }
                 sumar(e.account, e.type == .income ? e.amount : -e.amount)
             }
             dia = calendar.date(byAdding: .day, value: 1, to: dia) ?? fin.addingTimeInterval(1)
@@ -177,10 +180,65 @@ enum FinanceEngine {
         let net = accountNet(doc: doc, from: desde, to: today)
         var out = cuentas.map { AccountBalance(id: $0.id, name: $0.name, balance: $0.balance + (net[$0.id] ?? 0)) }
         if let suelto = net[""], abs(suelto) >= 0.005 {
-            out.append(AccountBalance(id: "", name: "Sin cuenta", balance: suelto))
+            out.append(AccountBalance(id: "", name: "Sin asignar", balance: suelto))
         }
         prep.balancesMemo = (today, out)
         return out
+    }
+
+    // MARK: - Lo que tienes hoy y lo que falta cobrar
+
+    struct PendingIncome: Identifiable, Equatable {
+        let event: FinancialEvent
+        let date: String
+        var id: String { "\(event.id)|\(date)" }
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.event.amount == b.event.amount }
+    }
+
+    /// Los ingresos sin confirmar hasta fin de este mes: los que ya debían
+    /// haber entrado y los que faltan. Por fecha.
+    static func pendingIncome(doc: FinancesDocument, now: Date = Date()) -> [PendingIncome] {
+        let prep = prepared(doc)
+        let desde = prep.config.confirmIncomeSince ?? FinancialConfig.confirmIncomeDefault
+        let c = calendar.dateComponents([.year, .month], from: now)
+        let hasta = key(c.year!, c.month!, daysIn(c.year!, c.month!))
+        guard desde <= hasta, var dia = HabitDay.formatter.date(from: desde),
+              let fin = HabitDay.formatter.date(from: hasta) else { return [] }
+        var out: [PendingIncome] = []
+        var pasos = 0
+        while dia <= fin, pasos < 740 {
+            let clave = HabitDay.key(dia)
+            for e in prep.events(on: clave) where e.type == .income && !prep.config.isReceived(e.id, on: clave) {
+                out.append(PendingIncome(event: e, date: clave))
+            }
+            dia = calendar.date(byAdding: .day, value: 1, to: dia) ?? fin.addingTimeInterval(1)
+            pasos += 1
+        }
+        return out
+    }
+
+    /// Lo que tienes hoy de verdad: la suma de tus bancos. Lo que no tiene
+    /// banco va aparte (`unassigned`) para que lo ubiques, no para sumarlo.
+    /// Sin bancos, el saldo de hoy de la planilla menos lo que no entró.
+    struct Holdings: Equatable {
+        var today: Double
+        var unassigned: Double
+        var usesAccounts: Bool
+    }
+
+    static func holdings(doc: FinancesDocument, now: Date = Date()) -> Holdings {
+        let hoy = HabitDay.key(now)
+        let saldos = accountBalances(doc: doc, today: hoy)
+        if !saldos.isEmpty {
+            return Holdings(today: saldos.filter { !$0.id.isEmpty }.reduce(0) { $0 + $1.balance },
+                            unassigned: saldos.first { $0.id.isEmpty }?.balance ?? 0,
+                            usesAccounts: true)
+        }
+        let planilla = today(doc: doc, now: now)?.balance
+            ?? doc.config.actualBalanceDisplay ?? doc.config.initialBalance
+        let sinEntrar = pendingIncome(doc: doc, now: now).filter { $0.date <= hoy }
+            .reduce(0) { $0 + $1.event.amount }
+        return Holdings(today: planilla - sinEntrar, unassigned: 0, usesAccounts: false)
     }
 
     /// Los eventos de una fecha de este documento, con lo ya preparado.
@@ -282,7 +340,10 @@ enum FinanceEngine {
         var income: Double = 0
         /// Gastos del mes entero: lo gastado más lo que falta del plan.
         var expenses: Double = 0
+        /// Lo que ya entró: ingresos confirmados hasta hoy.
         var incomeSoFar: Double = 0
+        /// Ingresos del mes que no confirmaste: los atrasados y los que faltan.
+        var incomePending: Double = 0
         /// Lo que ya salió: fijos de días pasados y gastos anotados, más los
         /// días pasados sin nada anotado, que el saldo cobra igual.
         var spent: Double = 0
@@ -358,7 +419,8 @@ enum FinanceEngine {
             let dayEvents = prep.events(on: day.date)
             for e in dayEvents where e.type == .income {
                 s.income += e.amount
-                if pasado { s.incomeSoFar += e.amount }
+                if !prep.config.isReceived(e.id, on: day.date) { s.incomePending += e.amount }
+                else if pasado { s.incomeSoFar += e.amount }
             }
             for e in dayEvents where e.type == .expense {
                 s.expenses += e.amount

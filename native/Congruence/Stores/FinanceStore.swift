@@ -322,6 +322,25 @@ final class FinanceStore {
         commit()
     }
 
+    /// Un ingreso entró (o no): recién ahí cuenta como plata tuya. Si dices a
+    /// qué banco, queda anotado en el movimiento.
+    func setReceived(_ recibido: Bool, eventId: String, date: String, account: String? = nil) {
+        var config = document.config
+        if config.confirmIncomeSince == nil { config.confirmIncomeSince = FinancialConfig.confirmIncomeDefault }
+        var recibidos = config.receivedIncome
+        let clave = "\(eventId)|\(date.prefix(7))"
+        if recibido { recibidos.insert(clave) } else { recibidos.remove(clave) }
+        config.receivedIncome = recibidos
+        document.config = config
+        if recibido, let account, let i = document.events.firstIndex(where: { $0.id == eventId }),
+           document.events[i].account != account {
+            var eventos = document.events
+            eventos[i].account = account
+            document.events = eventos
+        }
+        commit()
+    }
+
     /// Cerrar un día sin gastos: el diario de ese día queda en 0. Sin esto,
     /// un día sin nada anotado se cobra el presupuesto entero, porque la app
     /// no distingue "no gasté" de "no anoté".

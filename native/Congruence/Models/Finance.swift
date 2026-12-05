@@ -128,6 +128,29 @@ struct FinancialConfig: JSONRecord {
         set { set("accountsSince", .from(newValue)) }
     }
 
+    /// Los ingresos que ya confirmaste como recibidos, como
+    /// "idDelMovimiento|AAAA-MM". Un ingreso planificado no cuenta como plata
+    /// tuya por llegar su fecha: cuenta cuando dices que entró. Vive en
+    /// `config` por lo mismo que los bancos.
+    var receivedIncome: Set<String> {
+        get { Set((raw["receivedIncome"]?.arrayValue ?? []).compactMap(\.stringValue)) }
+        set { raw["receivedIncome"] = newValue.isEmpty ? nil : .array(newValue.sorted().map { .string($0) }) }
+    }
+    /// Desde qué día (AAAA-MM-DD) los ingresos se confirman a mano. Los
+    /// anteriores se dan por recibidos: es la historia de antes de que esto
+    /// existiera.
+    var confirmIncomeSince: String? {
+        get { string("confirmIncomeSince") }
+        set { set("confirmIncomeSince", .from(newValue)) }
+    }
+    /// El día en que esto empezó a existir: lo anterior ya estaba contado.
+    static let confirmIncomeDefault = "2026-12-05"
+    /// Si el ingreso `id` que cae el día `date` ya está en tus cuentas.
+    func isReceived(_ id: String, on date: String) -> Bool {
+        guard date >= (confirmIncomeSince ?? Self.confirmIncomeDefault) else { return true }
+        return receivedIncome.contains("\(id)|\(date.prefix(7))")
+    }
+
     var initialBalance: Double {
         get { double("initialBalance") ?? 0 }
         set { set("initialBalance", .number(newValue)) }
@@ -296,6 +319,12 @@ extension FinancesDocument {
             for item in items { if let k = item.stringValue { m[k] = .bool(true) } }
             r["paidFixed"] = .object(m)
         }
+        if case .object(var config)? = r["config"], case .array(let items)? = config["receivedIncome"] {
+            var m: [String: JSONValue] = [:]
+            for item in items { if let k = item.stringValue { m[k] = .bool(true) } }
+            config["receivedIncome"] = .object(m)
+            r["config"] = .object(config)
+        }
         return .object(r)
     }
 
@@ -310,6 +339,10 @@ extension FinancesDocument {
         }
         if case .object(let m)? = r["paidFixed"] {
             r["paidFixed"] = .array(m.keys.sorted().map { .string($0) })
+        }
+        if case .object(var config)? = r["config"], case .object(let m)? = config["receivedIncome"] {
+            config["receivedIncome"] = m.isEmpty ? nil : .array(m.keys.sorted().map { .string($0) })
+            r["config"] = .object(config)
         }
         return r
     }
