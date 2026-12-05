@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { useHabitStore } from '../habits/useHabitStore';
 import { useFinanceStore } from '../finance/useFinanceStore';
-import { useTaskStore } from '../tasks/useTaskStore';
+import { useDiaryStore } from '../diary/useDiaryStore';
 import { useHolisticStore } from '../stats/useHolisticStore';
 import { usePillarsStore, normalizePillars } from '../pillars/usePillarsStore';
 import { Loader2, CloudOff, RefreshCw } from 'lucide-react';
@@ -49,7 +49,7 @@ export function SupabaseSync() {
 
     const habitsState = useHabitStore();
     const financeState = useFinanceStore();
-    const taskState = useTaskStore();
+    const taskState = useDiaryStore();
     const holisticState = useHolisticStore();
     const pillarsState = usePillarsStore();
 
@@ -72,7 +72,7 @@ export function SupabaseSync() {
         try {
             const { habits } = useHabitStore.getState();
             const { config, events, overrides, realExpenses, savingsGoals, savingsEntries, categoryBudgets } = useFinanceStore.getState();
-            const { tasks, groups, notes, soundEnabled } = useTaskStore.getState();
+            const { tasks, groups, notes, soundEnabled } = useDiaryStore.getState();
             const { checkIns } = useHolisticStore.getState();
             const { pillars, closes, reviews, themeStart } = usePillarsStore.getState();
 
@@ -185,9 +185,9 @@ export function SupabaseSync() {
                 if (!localAhead) {
                     const t: any = data.tasks_data;
                     if (t && Array.isArray(t.tasks)) {
-                        useTaskStore.setState({
+                        useDiaryStore.setState({
                             tasks: t.tasks,
-                            groups: Array.isArray(t.groups) ? t.groups : useTaskStore.getState().groups,
+                            groups: Array.isArray(t.groups) ? t.groups : useDiaryStore.getState().groups,
                             notes: Array.isArray(t.notes) ? t.notes : [],
                             ...(typeof t.soundEnabled === 'boolean' ? { soundEnabled: t.soundEnabled } : {}),
                         });

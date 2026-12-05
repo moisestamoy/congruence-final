@@ -14,7 +14,7 @@ const FinancesPage = lazy(() => import('./features/finance/FinancesPage'));
 const StatsPage = lazy(() => import('./features/stats/StatsPage'));
 const PillarsPage = lazy(() => import('./features/pillars/PillarsPage'));
 const CoachPage = lazy(() => import('./features/coach/CoachPage'));
-const ToDoPage = lazy(() => import('./features/tasks/ToDoPage'));
+const DiaryPage = lazy(() => import('./features/diary/DiaryPage'));
 const OnboardingPage = lazy(() => import('./features/onboarding/OnboardingPage'));
 
 // Una vez pintada la primera pantalla, traemos el resto en segundo plano para
@@ -24,7 +24,7 @@ function usePrefetchPages() {
         const prefetch = () => {
             import('./features/finance/FinancesPage');
             import('./features/stats/StatsPage');
-            import('./features/tasks/ToDoPage');
+            import('./features/diary/DiaryPage');
             import('./features/pillars/PillarsPage');
             import('./features/coach/CoachPage');
             import('./features/habits/HabitsPage');
@@ -80,7 +80,8 @@ function App() {
                                     <CoachPage />
                                 </ProtectedRoute>
                             } />
-                            <Route path="/tasks" element={<ToDoPage />} />
+                            <Route path="/diary" element={<DiaryPage />} />
+                            <Route path="/tasks" element={<Navigate to="/diary" replace />} />
                             <Route path="*" element={<Navigate to="/" replace />} />
                         </Route>
                     </Routes>

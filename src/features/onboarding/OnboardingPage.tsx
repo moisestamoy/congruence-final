@@ -354,8 +354,8 @@ export default function OnboardingPage() {
                                     <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-500/[0.06] border border-amber-500/20">
                                         <div className="p-2 rounded-xl bg-amber-500/10 shrink-0"><BookOpen size={18} className="text-amber-400" /></div>
                                         <div>
-                                            <p className="font-bold text-white text-sm">Notas & Tareas</p>
-                                            <p className="text-neutral-500 text-xs mt-0.5 leading-relaxed">Un diario y un gestor de tareas con estética de máquina de escribir. Captura ideas al instante.</p>
+                                            <p className="font-bold text-white text-sm">Diario</p>
+                                            <p className="text-neutral-500 text-xs mt-0.5 leading-relaxed">Un diario con estética de máquina de escribir. Captura ideas al instante.</p>
                                         </div>
                                     </div>
                                 </div>

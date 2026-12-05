@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Reorder } from 'framer-motion';
-import { LucideIcon, LayoutDashboard, Wallet, PieChart, LogIn, LogOut, Plus, CheckSquare, GripVertical } from 'lucide-react';
+import { LucideIcon, LayoutDashboard, Wallet, PieChart, LogIn, LogOut, Plus, BookOpen, GripVertical } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { AuthModal } from '../features/auth/AuthModal';
 import { useAuth } from '../context/AuthContext';
@@ -15,7 +15,7 @@ const featureColors: Record<string, { icon: string; activeBg: string; mobileActi
     '/':         { icon: 'text-cyan-400',    activeBg: 'bg-cyan-500/[0.10]',    mobileActiveBg: 'bg-cyan-500/15',    dot: 'bg-cyan-400'    },
     '/finances': { icon: 'text-emerald-400', activeBg: 'bg-emerald-500/[0.10]', mobileActiveBg: 'bg-emerald-500/15', dot: 'bg-emerald-400' },
     '/stats':    { icon: 'text-violet-400',  activeBg: 'bg-violet-500/[0.10]',  mobileActiveBg: 'bg-violet-500/15',  dot: 'bg-violet-400'  },
-    '/tasks':    { icon: 'text-indigo-400',  activeBg: 'bg-indigo-500/[0.10]',  mobileActiveBg: 'bg-indigo-500/15',  dot: 'bg-indigo-400'  },
+    '/diary':    { icon: 'text-indigo-400',  activeBg: 'bg-indigo-500/[0.10]',  mobileActiveBg: 'bg-indigo-500/15',  dot: 'bg-indigo-400'  },
 };
 
 type NavItem = { path: string; icon: LucideIcon; label: string };
@@ -24,7 +24,7 @@ const DEFAULT_ITEMS: NavItem[] = [
     { path: '/',         icon: LayoutDashboard, label: 'Tracker'     },
     { path: '/finances', icon: Wallet,          label: 'Finanzas'    },
     { path: '/stats',    icon: PieChart,        label: 'Esta Semana' },
-    { path: '/tasks',    icon: CheckSquare,     label: 'Tareas'      },
+    { path: '/diary',    icon: BookOpen,        label: 'Diario'      },
 ];
 
 // Reconstruct full item list from saved path order
@@ -32,7 +32,8 @@ function loadSavedOrder(): NavItem[] {
     try {
         const saved = localStorage.getItem('sidebar-order');
         if (!saved) return DEFAULT_ITEMS;
-        const paths = JSON.parse(saved) as string[];
+        // '/tasks' pasó a ser '/diary': conserva el lugar que tenía en el orden guardado
+        const paths = (JSON.parse(saved) as string[]).map(p => p === '/tasks' ? '/diary' : p);
         const byPath = new Map(DEFAULT_ITEMS.map(i => [i.path, i]));
         // Keep saved order, append any new items not in saved order
         const ordered = paths.filter(p => byPath.has(p)).map(p => byPath.get(p)!);
@@ -95,7 +96,7 @@ export default function MainLayout() {
     }, [location.pathname, setNavVisible]);
 
     const getColors = (path: string) => featureColors[path] ?? featureColors['/'];
-    const showFab = ['/', '/finances', '/tasks'].includes(location.pathname) && !isEditingOrder;
+    const showFab = ['/', '/finances'].includes(location.pathname) && !isEditingOrder;
     // Cycle: dark → accion → ocean → sakura → dark
     const THEME_CYCLE = ['dark', 'accion', 'ocean', 'sakura'] as const;
     const THEME_DOTS: Record<string, string> = { dark: '#22d3ee', accion: '#ef4444', ocean: '#818cf8', sakura: '#f472b6' };
