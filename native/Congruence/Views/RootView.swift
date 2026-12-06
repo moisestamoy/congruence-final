@@ -15,8 +15,11 @@ struct RootView: View {
     /// El teclado del teléfono está arriba: la barra de abajo se esconde
     /// detrás de él en vez de subir con él y robar media pantalla.
     @State private var keyboardUp = false
-    /// Sube con cada toque del + de la barra; la pantalla visible lo atiende.
-    @State private var plus = PhonePlus(tick: 0)
+    /// Sube con cada toque del + de la barra, aparte para cada sección: así
+    /// sólo la pantalla visible lo atiende, aunque las demás sigan armadas.
+    @State private var plusTicks: [AppSection: Int] = [:]
+    /// Las secciones ya abiertas, que quedan armadas detrás.
+    @State private var visited: Set<AppSection> = []
 
     private var section: Binding<AppSection> {
         Binding(
@@ -37,7 +40,7 @@ struct RootView: View {
                         .safeAreaInset(edge: .bottom, spacing: 0) {
                             if !keyboardUp {
                                 PhoneTabBar(selection: section, onLogin: { isLoggingIn = true },
-                                            onPlus: { plus = PhonePlus(tick: plus.tick + 1) })
+                                            onPlus: { plusTicks[section.wrappedValue, default: 0] += 1 })
                             }
                         }
                 } else {
@@ -48,7 +51,6 @@ struct RootView: View {
                 }
             }
             .environment(\.isCompact, compact)
-            .environment(\.phonePlus, plus)
             // Al abrir una hoja, la ventana se aleja apenas y se oscurece: la
             // hoja viene hacia ti y lo demás espera detrás.
             .scaleEffect(sheetOpen ? 0.975 : 1)
@@ -91,27 +93,44 @@ struct RootView: View {
         return width < Compact.threshold
     }
 
+    /// Las secciones que ya abriste quedan armadas detrás, quietas y sin
+    /// recibir clics ni atajos. Volver a una es sólo mostrarla: armarla de
+    /// nuevo costaba entre medio segundo y un segundo cada vez.
     private var content: some View {
-        Group {
-            switch section.wrappedValue {
-            case .habits:   TodayView()
-            case .finances: FinancesView()
-            case .diary:    DiaryView()
-            case .body:     BodyView()
-            case .stats:    StatsView()
-            case .settings: SettingsView(onLogin: { isLoggingIn = true })
+        let actual = section.wrappedValue
+        return ZStack {
+            ForEach(AppSection.allCases.filter { $0 == actual || ($0 != .settings && visited.contains($0)) }) { s in
+                let activa = s == actual
+                page(s)
+                    .environment(\.phonePlus, PhonePlus(tick: plusTicks[s] ?? 0))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(activa ? 1 : 0)
+                    // La pantalla nueva entra desde el lado de la barra, que
+                    // es de donde la pediste; la anterior sólo se apaga.
+                    .offset(x: activa ? 0 : -16)
+                    .animation(.easeOut(duration: 0.22), value: activa)
+                    .allowsHitTesting(activa)
+                    .disabled(!activa)
+                    .accessibilityHidden(!activa)
+                    .zIndex(activa ? 1 : 0)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // La pantalla nueva entra desde el lado de la barra, que es de
-        // donde la pediste; la anterior sólo se apaga.
-        .id(section.wrappedValue)
-        .transition(.asymmetric(
-            insertion: .opacity.combined(with: .offset(x: -16)),
-            removal: .opacity))
+        .onChange(of: actual, initial: true) { _, s in visited.insert(s) }
         // Sólo ocupa lugar si hay algo que avisar.
         .safeAreaInset(edge: .top, spacing: 0) {
             DataNotice(onLogin: { isLoggingIn = true })
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ s: AppSection) -> some View {
+        switch s {
+        case .habits:   TodayView()
+        case .finances: FinancesView()
+        case .diary:    DiaryView()
+        case .body:     BodyView()
+        case .stats:    StatsView()
+        case .settings: SettingsView(onLogin: { isLoggingIn = true })
         }
     }
 
