@@ -136,8 +136,10 @@ struct MonthTable: View {
             amountCell(out, color: FinPalette.expense) { onOpenDay(day.date) }
 
             // El atajo a 0 es para decir "ese día no gasté": con un gasto
-            // anotado ya no hace falta.
-            DailyBudgetCell(value: day.plannedExpense,
+            // anotado ya no hace falta, y el diario de ese día no se descuenta
+            // (cuenta lo anotado), así que se muestra en 0 en vez de un número
+            // que no se resta y no se puede quitar.
+            DailyBudgetCell(value: day.realExpense > 0 ? 0 : day.plannedExpense,
                             canZero: day.realExpense == 0) { onSetDaily(day.date, $0) }
 
             // Al anotar algo, los saldos de los días siguientes cambian uno
