@@ -367,9 +367,14 @@ struct CashFlowCard: View {
                 .frame(height: 170)
             }
         }
-        .onAppear(perform: draw)
+        // Se dibuja una vez por mes: dentro de una grilla perezosa el
+        // gráfico vuelve a "aparecer" cada vez que el scroll lo trae de
+        // vuelta, y la animación corría otra vez a mitad del scroll.
+        .onAppear { if drawnFor != month.id { draw() } }
         .onChange(of: month.id) { _, _ in draw() }
     }
+
+    @State private var drawnFor: String?
 
     private var crossing: (day: Int, balance: Double)? {
         month.days.first { $0.balance < 0 }
@@ -377,6 +382,7 @@ struct CashFlowCard: View {
     }
 
     private func draw() {
+        drawnFor = month.id
         reveal = 0
         pulse = false
         withAnimation(.easeOut(duration: 1.1)) { reveal = 1 }

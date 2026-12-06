@@ -43,6 +43,12 @@ struct MonthTable: View {
     var body: some View {
         // Una vez por redibujo, no una por fila.
         let todayKey = FinDate.todayKey()
+        // Los días con un ingreso todavía sin confirmar, una vez por tabla y
+        // no una por fila.
+        let porCobrar = Set(month.days.filter { day in
+            day.income > 0 && FinanceEngine.events(doc: doc, on: day.date)
+                .contains { $0.type == .income && !doc.config.isReceived($0.id, on: day.date) }
+        }.map(\.date))
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 2).fill(FinPalette.accent)
@@ -62,7 +68,7 @@ struct MonthTable: View {
 
             Divider().overlay(Palette.hairline)
 
-            LazyVGrid(columns: columns, spacing: 0) {
+            TableColumns(columns: columns) {
                 if isCompact {
                     head("Día")
                     head("Entra", FinPalette.income.opacity(0.8))
@@ -88,9 +94,12 @@ struct MonthTable: View {
 
             Divider().overlay(Palette.hairlineFaint)
 
-            LazyVStack(spacing: 0) {
+            // Sin pereza: son 31 filas. Con LazyVStack (y una grilla perezosa
+            // por fila) cada cuadro del scroll volvía a armar filas y pasaba
+            // de los 16 ms que tiene un cuadro: el scroll saltaba.
+            VStack(spacing: 0) {
                 ForEach(month.days) { day in
-                    row(day, todayKey: todayKey)
+                    row(day, todayKey: todayKey, pending: porCobrar.contains(day.date))
                     Divider().overlay(Palette.fill(0.03))
                 }
             }
@@ -104,13 +113,13 @@ struct MonthTable: View {
         Text(text).microLabelStyle(color, size: 9).lineLimit(1).fixedSize()
     }
 
-    private func row(_ day: DayProjection, todayKey: String) -> some View {
+    private func row(_ day: DayProjection, todayKey: String, pending: Bool) -> some View {
         let isToday = day.date == todayKey
         let date = FinDate.date(day.date)
         let out = day.fixedExpense + day.realExpense
         let numero = DateFormatter.es("dd").string(from: date)
         let nombre = DateFormatter.es("EEE").string(from: date).uppercased()
-        return LazyVGrid(columns: columns, spacing: 0) {
+        return TableColumns(columns: columns) {
             if isCompact {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(numero)
@@ -133,8 +142,7 @@ struct MonthTable: View {
 
             // Un ingreso que todavía no confirmaste se ve más tenue: es plan.
             amountCell(day.income, color: FinPalette.income) { onOpenDay(day.date) }
-                .opacity(day.income > 0 && FinanceEngine.events(doc: doc, on: day.date)
-                    .contains { $0.type == .income && !doc.config.isReceived($0.id, on: day.date) } ? 0.45 : 1)
+                .opacity(pending ? 0.45 : 1)
                 .help(day.income > 0 ? "Más tenue: todavía no lo marcaste como recibido" : "")
             amountCell(out, color: FinPalette.expense) { onOpenDay(day.date) }
 
@@ -385,5 +393,51 @@ struct StatusBadge: View {
         .padding(.trailing, 10)
         .padding(.vertical, 4)
         .background(color.opacity(0.10), in: Capsule())
+    }
+}
+
+/// Las columnas de la planilla, como las de un `LazyVGrid` (fijas o
+/// flexibles en partes iguales, 8 puntos entre una y otra, cada celda
+/// centrada en alto) pero sin pereza: una fila se mide y se coloca una vez y
+/// el scroll sólo la desplaza.
+private struct TableColumns: Layout {
+    let columns: [GridItem]
+    private let spacing: CGFloat = 8
+
+    private func widths(total: CGFloat) -> [CGFloat] {
+        var fixed: CGFloat = 0, flexibles = 0
+        for c in columns {
+            if case .fixed(let w) = c.size { fixed += w } else { flexibles += 1 }
+        }
+        let gaps = spacing * CGFloat(max(columns.count - 1, 0))
+        let flex = flexibles > 0 ? max(0, (total - fixed - gaps) / CGFloat(flexibles)) : 0
+        return columns.map { c in
+            if case .fixed(let w) = c.size { return w }
+            return flex
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ws = widths(total: proposal.width ?? 0)
+        var h: CGFloat = 0
+        for (i, v) in subviews.enumerated() where i < ws.count {
+            h = max(h, v.sizeThatFits(ProposedViewSize(width: ws[i], height: nil)).height)
+        }
+        return CGSize(width: proposal.width ?? ws.reduce(0, +), height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let ws = widths(total: bounds.width)
+        var x = bounds.minX
+        for (i, v) in subviews.enumerated() where i < ws.count {
+            let w = ws[i]
+            let size = v.sizeThatFits(ProposedViewSize(width: w, height: nil))
+            let ancho = min(size.width, w)
+            let align = columns[i].alignment?.horizontal ?? .center
+            let dx: CGFloat = align == .leading ? 0 : (align == .trailing ? w - ancho : (w - ancho) / 2)
+            v.place(at: CGPoint(x: x + dx, y: bounds.midY), anchor: .leading,
+                    proposal: ProposedViewSize(width: ancho, height: size.height))
+            x += w + spacing
+        }
     }
 }

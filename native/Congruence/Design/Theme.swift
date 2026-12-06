@@ -37,17 +37,35 @@ extension Color {
     /// Un color que se resuelve solo según la apariencia del sistema. Es lo que
     /// permite tener modo claro sin tocar cada vista: los tokens de `Palette`
     /// ya saben qué valor tomar en cada modo.
+    ///
+    /// Se guarda uno por par: así el mismo par devuelve el mismo color, que
+    /// SwiftUI reconoce como igual y no vuelve a pintar. Antes cada llamada
+    /// armaba un color nuevo (y lo convertía cada vez que se dibujaba), y dos
+    /// colores dinámicos distintos nunca son iguales: todo se repintaba.
     init(light: Color, dark: Color) {
+        let key = DynamicColorKey(light: light, dark: dark)
+        DynamicColorKey.lock.lock()
+        if let hit = DynamicColorKey.cache[key] {
+            DynamicColorKey.lock.unlock()
+            self = hit
+            return
+        }
+        DynamicColorKey.lock.unlock()
         #if os(macOS)
-        self.init(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(isDark ? dark : light)
+        let l = NSColor(light), d = NSColor(dark)
+        let made = Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? d : l
         })
         #else
-        self.init(uiColor: UIColor { traits in
-            UIColor(traits.userInterfaceStyle == .dark ? dark : light)
+        let l = UIColor(light), d = UIColor(dark)
+        let made = Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? d : l
         })
         #endif
+        DynamicColorKey.lock.lock()
+        DynamicColorKey.cache[key] = made
+        DynamicColorKey.lock.unlock()
+        self = made
     }
 
     /// Mezcla hacia el negro. Sirve para que un color pensado sobre fondo
@@ -69,9 +87,30 @@ extension Color {
     /// Un color de dato (el color de un hábito, el de una categoría) preparado
     /// para los dos modos: tal cual en oscuro, más profundo en claro.
     static func tint(_ hex: String) -> Color {
+        DynamicColorKey.lock.lock()
+        if let hit = DynamicColorKey.tints[hex] {
+            DynamicColorKey.lock.unlock()
+            return hit
+        }
+        DynamicColorKey.lock.unlock()
         let base = Color(hex: hex)
-        return Color(light: base.darkened(0.3), dark: base)
+        let made = Color(light: base.darkened(0.3), dark: base)
+        DynamicColorKey.lock.lock()
+        DynamicColorKey.tints[hex] = made
+        DynamicColorKey.lock.unlock()
+        return made
     }
+}
+
+/// La memoria de los colores de dos modos. Son pocos pares distintos (los
+/// tokens, unas cuantas opacidades, los colores de los hábitos), así que
+/// guardarlos todos no pesa.
+private struct DynamicColorKey: Hashable {
+    let light: Color
+    let dark: Color
+    nonisolated(unsafe) static var cache: [DynamicColorKey: Color] = [:]
+    nonisolated(unsafe) static var tints: [String: Color] = [:]
+    static let lock = NSLock()
 }
 
 enum Palette {
@@ -196,7 +235,14 @@ private struct CardSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
         content
-            .background(raised ? Palette.surfaceRaised : Palette.panel, in: shape)
+            // La sombra sale de la forma de la tarjeta y no de todo lo que
+            // tiene adentro (en Hábitos, una lista que se desplaza): así no se
+            // recalcula en cada cuadro del scroll ni cuando cambia un número.
+            .background {
+                shape.fill(raised ? Palette.surfaceRaised : Palette.panel)
+                    .shadow(color: Palette.cardShadow, radius: 18, y: 8)
+                    .shadow(color: Palette.cardShadowSoft, radius: 2, y: 1)
+            }
             // En claro, un filo de luz arriba: la tarjeta se lee como una
             // lámina apoyada sobre el cielo y no como un recorte blanco.
             .overlay {
@@ -207,8 +253,6 @@ private struct CardSurface: ViewModifier {
                 }
             }
             .overlay(shape.stroke(Palette.hairlineFaint, lineWidth: scheme == .light ? 0.5 : 1))
-            .shadow(color: Palette.cardShadow, radius: 18, y: 8)
-            .shadow(color: Palette.cardShadowSoft, radius: 2, y: 1)
     }
 }
 

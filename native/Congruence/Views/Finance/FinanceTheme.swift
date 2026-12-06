@@ -30,8 +30,13 @@ struct FinCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background {
+                // La sombra sale de la forma de la tarjeta y no de todo lo
+                // que tiene adentro: así no se recalcula cuando cambia un
+                // número ni cuando la tarjeta se mueve con el scroll.
                 RoundedRectangle(cornerRadius: Radius.card)
                     .fill(Palette.panel)
+                    .shadow(color: Palette.cardShadow, radius: 10, y: 3)
+                    .shadow(color: Palette.cardShadowSoft, radius: 2, y: 1)
                     .overlay {
                         RoundedRectangle(cornerRadius: Radius.card)
                             .fill(LinearGradient(colors: [Palette.fill(0.04), Palette.fill(0.012)],
@@ -39,8 +44,6 @@ struct FinCard<Content: View>: View {
                     }
             }
             .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.hairlineFaint, lineWidth: 1))
-            .shadow(color: Palette.cardShadow, radius: 10, y: 3)
-            .shadow(color: Palette.cardShadowSoft, radius: 2, y: 1)
     }
 }
 

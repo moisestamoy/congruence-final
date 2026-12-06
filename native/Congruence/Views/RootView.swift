@@ -7,7 +7,6 @@ import AppKit
 struct RootView: View {
     @AppStorage("section") private var sectionRaw = AppSection.habits.rawValue
     @State private var isLoggingIn = false
-    @Environment(HabitStore.self) private var habits
     /// El deshacer de la ventana: los stores anotan acá sus cambios.
     @Environment(\.undoManager) private var undoManager
     /// El teclado del teléfono está arriba: la barra de abajo se esconde
@@ -56,7 +55,7 @@ struct RootView: View {
         .onChange(of: undoManager, initial: true) { _, nuevo in
             if let nuevo { UndoCenter.shared.manager = nuevo }
         }
-        .background(alignment: .top) { dayGlow }
+        .background(alignment: .top) { DayGlow() }
         .sheet(isPresented: $isLoggingIn) { LoginSheet() }
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -128,21 +127,32 @@ struct RootView: View {
         case .settings: SettingsView(onLogin: { isLoggingIn = true })
         }
     }
+}
 
-    /// El color de tu día, muy tenue, arriba de todo. Gris al empezar, en el
-    /// color de tu nivel cuando lo cierras. Se nota sin mirarlo.
-    private var dayGlow: some View {
+/// El color de tu día, muy tenue, arriba de todo. Gris al empezar, en el
+/// color de tu nivel cuando lo cierras. Se nota sin mirarlo.
+///
+/// Vive aparte para que marcar un hábito redibuje sólo esto y no toda la
+/// ventana. Y sólo existe de noche y con el día empezado: en claro el
+/// resplandor es transparente, pero el desenfoque se calculaba igual.
+private struct DayGlow: View {
+    @Environment(HabitStore.self) private var habits
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
         let hoy = max(0, habits.congruence(on: HabitDay.key(HabitDay.current())))
-        let color = LevelColors.forLevel(habits.level(for: habits.streak())).primary
-        return Ellipse()
-            .fill(RadialGradient(colors: [Palette.nightGlow(color, 0.16 * Double(hoy) / 100), .clear],
-                                 center: .center, startRadius: 0, endRadius: 520))
-            .frame(width: 1100, height: 420)
-            .offset(y: -210)
-            .blur(radius: 30)
-            .allowsHitTesting(false)
-            .animation(.easeInOut(duration: 2.5), value: hoy)
-            .ignoresSafeArea()
+        if scheme == .dark && hoy > 0 {
+            let color = LevelColors.forLevel(habits.level(for: habits.streak())).primary
+            Ellipse()
+                .fill(RadialGradient(colors: [Palette.nightGlow(color, 0.16 * Double(hoy) / 100), .clear],
+                                     center: .center, startRadius: 0, endRadius: 520))
+                .frame(width: 1100, height: 420)
+                .offset(y: -210)
+                .blur(radius: 30)
+                .allowsHitTesting(false)
+                .animation(.easeInOut(duration: 2.5), value: hoy)
+                .ignoresSafeArea()
+        }
     }
 }
 

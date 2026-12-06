@@ -44,15 +44,15 @@ private struct AnimatedStrike: ViewModifier {
     var delay: Double = 0
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .leading) {
-            GeometryReader { g in
-                Rectangle()
-                    .fill(color)
-                    .frame(width: active ? g.size.width : 0, height: 1)
-                    .frame(maxHeight: .infinity, alignment: .center)
-                    .animation(.easeOut(duration: 0.35).delay(active ? delay : 0), value: active)
-            }
-            .allowsHitTesting(false)
+        // Una escala en vez de un GeometryReader: el mismo trazo que crece de
+        // izquierda a derecha, sin medir la fila en cada redibujo.
+        content.overlay {
+            Rectangle()
+                .fill(color)
+                .frame(height: 1)
+                .scaleEffect(x: active ? 1 : 0, y: 1, anchor: .leading)
+                .animation(.easeOut(duration: 0.35).delay(active ? delay : 0), value: active)
+                .allowsHitTesting(false)
         }
     }
 }

@@ -190,10 +190,10 @@ struct BodyView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .topTrailing) {
             // Un resplandor del color del día, al fondo.
-            Circle()
-                .fill(color.opacity(0.16))
+            // Un degradado con la caída de un desenfoque: se ve igual y no
+            // hay que difuminar 420 puntos en cada cuadro del scroll.
+            SoftDisc(color: color.opacity(0.16), diameter: 420, blur: 90)
                 .frame(width: 420, height: 420)
-                .blur(radius: 90)
                 .offset(x: 80, y: -160)
                 .allowsHitTesting(false)
         }

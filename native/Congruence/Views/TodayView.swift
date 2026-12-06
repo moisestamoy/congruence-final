@@ -804,9 +804,9 @@ extension TodayView {
     private var atmosphere: some View {
         let c = LevelColors.forLevel(level).primary
         return ZStack {
-            Circle().fill(c.opacity(0.22)).frame(width: 360).blur(radius: 90).offset(x: -120, y: -60)
-            Circle().fill(Color(hex: "#f5c46b").opacity(0.20)).frame(width: 320).blur(radius: 90).offset(x: 150, y: -20)
-            Circle().fill(Color(hex: "#8fb6ff").opacity(0.14)).frame(width: 280).blur(radius: 80).offset(x: 40, y: 140)
+            SoftDisc(color: c.opacity(0.22), diameter: 360, blur: 90).frame(width: 360, height: 360).offset(x: -120, y: -60)
+            SoftDisc(color: Color(hex: "#f5c46b").opacity(0.20), diameter: 320, blur: 90).frame(width: 320, height: 320).offset(x: 150, y: -20)
+            SoftDisc(color: Color(hex: "#8fb6ff").opacity(0.14), diameter: 280, blur: 80).frame(width: 280, height: 280).offset(x: 40, y: 140)
         }
         .frame(height: 420)
         .frame(maxWidth: .infinity)
@@ -894,7 +894,7 @@ extension TodayView {
 
     private func bigRing(_ size: CGFloat, glow: Double = 0.18) -> some View {
         ZStack {
-            Circle().fill(tone.opacity(glow)).frame(width: size * 0.72).blur(radius: 60)
+            SoftDisc(color: tone.opacity(glow), diameter: size * 0.72, blur: 60).frame(width: size * 0.72, height: size * 0.72)
             CongruenceRing(percentage: congruence, size: size, level: level, celebrate: celebrate)
             pctLabel(size)
         }

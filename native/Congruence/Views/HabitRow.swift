@@ -95,7 +95,12 @@ struct HabitRow: View {
                     }
                     .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
             } else {
+                // El resplandor sólo aparece al completar. Es la única
+                // recompensa visual de la fila: si brillara siempre, no
+                // significaría nada. Sale de la forma de la fila y no de todo
+                // su contenido, que es lo que costaba en cada scroll.
                 rowSurface
+                    .shadow(color: isDone ? Palette.nightGlow(tint, 0.20) : .clear, radius: 14, y: 3)
             }
         }
         .overlay {
@@ -104,9 +109,6 @@ struct HabitRow: View {
                     .stroke(isDone ? tint.opacity(0.45) : Palette.hairlineFaint, lineWidth: 1)
             }
         }
-        // El resplandor sólo aparece al completar. Es la única recompensa
-        // visual de la fila: si brillara siempre, no significaría nada.
-        .shadow(color: isDone && !plain ? Palette.nightGlow(tint, 0.20) : .clear, radius: 14, y: 3)
         .opacity(isPaused ? 0.5 : 1)
         .animation(.smooth(duration: 0.3), value: isDone)
         .animation(.easeInOut(duration: 0.8), value: isPaused)
