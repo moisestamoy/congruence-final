@@ -89,6 +89,7 @@ struct RootView: View {
                 let activa = s == actual
                 page(s)
                     .environment(\.phonePlus, PhonePlus(tick: plusTicks[s] ?? 0))
+                    .environment(\.isActiveSection, activa)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // Sin animación: mover toda la pantalla cuadro a cuadro
                     // era lo que más costaba al cambiar de sección.

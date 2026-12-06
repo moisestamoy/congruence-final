@@ -9,6 +9,10 @@ import SwiftUI
 struct StatsView: View {
     @Environment(HabitStore.self) private var store
     @Environment(\.isCompact) private var isCompact
+    @Environment(\.isActiveSection) private var isActive
+    /// Lo último que se vio, para cuando la pantalla queda escondida detrás:
+    /// así marcar un hábito en Hoy no vuelve a calcular todo esto.
+    @State private var frozen: StatsEngine?
     @AppStorage("stats.period") private var periodRaw = StatsEngine.Period.week.rawValue
 
     private var period: StatsEngine.Period { .init(rawValue: periodRaw) ?? .week }
@@ -18,6 +22,11 @@ struct StatsView: View {
     @State private var built = false
 
     private var engine: StatsEngine {
+        if !isActive, let frozen { return frozen }
+        return liveEngine
+    }
+
+    private var liveEngine: StatsEngine {
         StatsEngine(habits: store.habits,
                     congruence: { store.congruence(on: $0) },
                     today: HabitDay.current(),
@@ -49,6 +58,9 @@ struct StatsView: View {
             .padding(isCompact ? 16 : 28)
             .frame(maxWidth: 980, alignment: .leading)
             .frame(maxWidth: .infinity)
+        }
+        .onChange(of: isActive, initial: true) { _, activa in
+            frozen = activa ? nil : liveEngine
         }
         .onAppear(perform: build)
         .onChange(of: periodRaw) { _, _ in build() }
@@ -267,7 +279,7 @@ struct StatsView: View {
 
     @ViewBuilder
     private func patterns(_ e: StatsEngine) -> some View {
-        if e.allDays.count < 7 || store.habits.isEmpty {
+        if e.allDays.count < 7 || e.habits.isEmpty {
             section("Patrones") {
                 Text("Aparecen con una semana de historial. Llevas \(e.allDays.count) día\(e.allDays.count == 1 ? "" : "s").")
                     .font(.system(size: 13, design: .serif))

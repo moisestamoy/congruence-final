@@ -8,6 +8,10 @@ struct BodyView: View {
     @Environment(WhoopStore.self) private var whoop
     @Environment(HabitStore.self) private var habits
     @Environment(\.isCompact) private var isCompact
+    @Environment(\.isActiveSection) private var isActive
+    /// Los hábitos tal como estaban al esconder la pantalla: marcar uno en
+    /// Hoy no tiene por qué rearmar Cuerpo, que está detrás.
+    @State private var frozenHabits: [Habit]?
     @AppStorage("body.range") private var range = 30
     @State private var built = false
     @State private var editingAlerts = false
@@ -18,17 +22,22 @@ struct BodyView: View {
     static let strainTint = Color.tint("#38bdf8")
 
     private var todayKey: String { HabitDay.key(HabitDay.current()) }
+    private var habitList: [Habit] {
+        if !isActive, let frozenHabits { return frozenHabits }
+        return habits.habits
+    }
+
     private var engine: BodyEngine { BodyEngine(days: whoop.days, today: todayKey) }
 
     /// Tu objetivo de sueño: el del hábito que se cumple durmiendo.
     private var sleepGoal: Double {
-        for h in habits.habits { if case .sleep(let horas)? = h.whoopRule { return horas } }
+        for h in habitList { if case .sleep(let horas)? = h.whoopRule { return horas } }
         return 7
     }
 
     /// Entrenamientos por semana que te pediste.
     private var workoutGoal: Int {
-        habits.habits.first { $0.whoopRule == .workout }?.weeklyTarget ?? 7
+        habitList.first { $0.whoopRule == .workout }?.weeklyTarget ?? 7
     }
 
     /// El último día con recuperación: por la mañana WHOOP tarda en puntuar.
@@ -62,6 +71,9 @@ struct BodyView: View {
             .padding(.bottom, isCompact ? 100 : 0)
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
+        }
+        .onChange(of: isActive, initial: true) { _, activa in
+            frozenHabits = activa ? nil : habits.habits
         }
         .onAppear {
             built = false
@@ -545,7 +557,7 @@ struct BodyView: View {
 
     @ViewBuilder
     private func needle(_ e: BodyEngine) -> some View {
-        let cruces = Array(e.insights(habits: habits.habits, sleepGoal: sleepGoal).prefix(4))
+        let cruces = Array(e.insights(habits: habitList, sleepGoal: sleepGoal).prefix(4))
         VStack(alignment: .leading, spacing: 14) {
             sectionTitle("Qué te mueve la aguja")
             if cruces.isEmpty {

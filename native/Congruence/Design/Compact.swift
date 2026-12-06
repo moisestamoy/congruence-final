@@ -69,7 +69,18 @@ struct PhonePlus: Equatable {
     var tick: Int
 }
 
+/// Si la sección es la que se ve. Las demás siguen armadas detrás y no
+/// deberían recalcularse cada vez que cambia algo que no muestran.
+private struct ActiveSectionKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
+    var isActiveSection: Bool {
+        get { self[ActiveSectionKey.self] }
+        set { self[ActiveSectionKey.self] = newValue }
+    }
+
     var phonePlus: PhonePlus {
         get { self[PhonePlusKey.self] }
         set { self[PhonePlusKey.self] = newValue }
