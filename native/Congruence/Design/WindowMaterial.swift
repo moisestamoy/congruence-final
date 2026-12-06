@@ -41,7 +41,11 @@ struct WindowMaterial: NSViewRepresentable {
 /// crea la vista todavía no está en ninguna ventana, así que ahí `window` es
 /// `nil` y el ajuste se pierde sin avisar.
 private struct TransparentWindow: NSViewRepresentable {
+    var transparent = true
+
     final class Host: NSView {
+        var transparent = true
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
@@ -49,17 +53,20 @@ private struct TransparentWindow: NSViewRepresentable {
 
         func apply() {
             guard let window else { return }
-            window.isOpaque = false
-            window.backgroundColor = .clear
+            window.isOpaque = !transparent
+            window.backgroundColor = transparent ? .clear : NSColor(Palette.base)
             // SwiftUI vuelve a pintar el fondo de la ventana en algunos
             // cambios de tamaño y de apariencia, así que se reafirma.
             window.titlebarAppearsTransparent = true
         }
     }
 
-    func makeNSView(context: Context) -> Host { Host() }
+    func makeNSView(context: Context) -> Host {
+        let h = Host(); h.transparent = transparent; return h
+    }
 
     func updateNSView(_ view: Host, context: Context) {
+        view.transparent = transparent
         DispatchQueue.main.async { view.apply() }
     }
 }
@@ -91,11 +98,21 @@ struct AppBackground: View {
         return level == .solid ? 1 : 0.88
     }
 
+    private var opaqueWindow: Bool { scheme == .light || level == .solid }
+
     var body: some View {
         #if os(macOS)
         ZStack {
-            WindowMaterial(material: level.material, dark: scheme == .dark)
-            Palette.base.opacity(veil)
+            // En claro el velo tapa el 88 % del material: lo que se ve de
+            // atrás es casi nada, y una ventana transparente obliga al
+            // sistema a recomponerla con el escritorio en cada cuadro del
+            // scroll. Así que en claro la ventana es opaca y sin material.
+            if opaqueWindow {
+                Palette.base
+            } else {
+                WindowMaterial(material: level.material, dark: scheme == .dark)
+                Palette.base.opacity(veil)
+            }
             if scheme == .light { SkyWash() }
 
             // Arriba va un velo extra que se desvanece. Es la banda donde
@@ -109,7 +126,7 @@ struct AppBackground: View {
                 .frame(height: 280)
                 .frame(maxHeight: .infinity, alignment: .top)
             }
-            TransparentWindow().frame(width: 0, height: 0)
+            TransparentWindow(transparent: !opaqueWindow).frame(width: 0, height: 0)
         }
         .ignoresSafeArea()
         #else

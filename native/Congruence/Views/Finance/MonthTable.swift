@@ -81,9 +81,10 @@ struct MonthTable: View {
             }
             .padding(.horizontal, sidePadding)
             .padding(.vertical, 12)
-            // Tapa las filas que pasan por debajo al hacer scroll. No puede
-            // ser el color base opaco o abre un agujero en lo translúcido.
-            .background(.regularMaterial)
+            // Un color y no un material: la cabecera no queda fija, así que
+            // nunca hay filas debajo que desenfocar, y el desenfoque se
+            // recalculaba en cada cuadro del scroll.
+            .background(Palette.surfaceRaised)
 
             Divider().overlay(Palette.hairlineFaint)
 
