@@ -10,8 +10,6 @@ struct RootView: View {
     @Environment(HabitStore.self) private var habits
     /// El deshacer de la ventana: los stores anotan acá sus cambios.
     @Environment(\.undoManager) private var undoManager
-    /// Hay una hoja abierta sobre la ventana: lo de atrás retrocede un poco.
-    @State private var sheetOpen = false
     /// El teclado del teléfono está arriba: la barra de abajo se esconde
     /// detrás de él en vez de subir con él y robar media pantalla.
     @State private var keyboardUp = false
@@ -53,9 +51,6 @@ struct RootView: View {
             .environment(\.isCompact, compact)
             // Al abrir una hoja, la ventana se aleja apenas y se oscurece: la
             // hoja viene hacia ti y lo demás espera detrás.
-            .scaleEffect(sheetOpen ? 0.975 : 1)
-            .brightness(sheetOpen ? -0.04 : 0)
-            .animation(.spring(response: 0.4, dampingFraction: 0.86), value: sheetOpen)
         }
         .respectingReduceMotion()
         .onChange(of: undoManager, initial: true) { _, nuevo in
@@ -63,14 +58,6 @@ struct RootView: View {
         }
         .background(alignment: .top) { dayGlow }
         .sheet(isPresented: $isLoggingIn) { LoginSheet() }
-        #if os(macOS)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willBeginSheetNotification)) { _ in
-            sheetOpen = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { _ in
-            sheetOpen = false
-        }
-        #endif
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true
@@ -115,6 +102,15 @@ struct RootView: View {
             }
         }
         .onChange(of: actual, initial: true) { _, s in visited.insert(s) }
+        // Al rato de abrir la app se arman, de a una, las secciones que
+        // todavía no abriste: así la primera visita también es inmediata.
+        .task {
+            try? await Task.sleep(for: .seconds(2))
+            for s in AppSection.main where !visited.contains(s) {
+                visited.insert(s)
+                try? await Task.sleep(for: .milliseconds(600))
+            }
+        }
         // Sólo ocupa lugar si hay algo que avisar.
         .safeAreaInset(edge: .top, spacing: 0) {
             DataNotice(onLogin: { isLoggingIn = true })
