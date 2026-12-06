@@ -11,6 +11,8 @@ struct MonthTable: View {
     let onSetDaily: (String, Double?) -> Void
 
     @Environment(\.isCompact) private var isCompact
+    /// El día cuyo saldo se está explicando.
+    @State private var explaining: String?
 
     private var columns: [GridItem] {
         if isCompact {
@@ -144,14 +146,27 @@ struct MonthTable: View {
 
             // Al anotar algo, los saldos de los días siguientes cambian uno
             // tras otro: se ve hasta dónde llega la consecuencia.
-            Text((day.balance < 0 ? "-" : "") + Money.format(day.balance, doc: doc))
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                .foregroundStyle(day.balance >= 0 ? FinPalette.accent : FinPalette.expense)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentTransition(.numericText(value: day.balance))
-                .animation(.smooth(duration: 0.35)
-                    .delay(Double(Int(day.date.suffix(2)) ?? 0) * 0.018), value: day.balance)
+            // Tocar el saldo explica de dónde sale, para compararlo con el banco.
+            Button { explaining = day.date } label: {
+                Text((day.balance < 0 ? "-" : "") + Money.format(day.balance, doc: doc))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(day.balance >= 0 ? FinPalette.accent : FinPalette.expense)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .contentTransition(.numericText(value: day.balance))
+                    .animation(.smooth(duration: 0.35)
+                        .delay(Double(Int(day.date.suffix(2)) ?? 0) * 0.018), value: day.balance)
+                    .frame(maxWidth: .infinity, minHeight: 22, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .help("Ver de dónde sale este saldo")
+            .popover(isPresented: Binding(get: { explaining == day.date },
+                                          set: { if !$0 { explaining = nil } }),
+                     arrowEdge: .trailing) {
+                BalanceWhy(month: month, date: day.date, doc: doc, isToday: isToday)
+                    .presentationCompactAdaptation(.popover)
+            }
 
             if isCompact {
                 Circle().fill(FinPalette.status(day.status)).frame(width: 7, height: 7)
@@ -256,6 +271,97 @@ private struct DailyBudgetCell: View {
         .frame(width: 58, height: 22)
         .onHover { dentro in withAnimation(.smooth(duration: 0.12)) { hovering = dentro } }
         .animation(.smooth(duration: 0.2), value: value)
+    }
+}
+
+/// De dónde sale el saldo de un día: con qué empezó el mes y qué se sumó y
+/// restó hasta ahí. Es para ponerlo al lado del banco y ver qué no coincide.
+private struct BalanceWhy: View {
+    let month: MonthProjection
+    let date: String
+    let doc: FinancesDocument
+    let isToday: Bool
+
+    var body: some View {
+        let dias = month.days.filter { $0.date <= date }
+        let primero = month.days.first
+        let inicio = primero.map { $0.balance - $0.income + $0.totalExpense } ?? 0
+        let entradas = dias.reduce(0) { $0 + $1.income }
+        let fijos = dias.reduce(0) { $0 + $1.fixedExpense }
+        let anotados = dias.reduce(0) { $0 + $1.realExpense }
+        let sinAnotar = dias.filter { $0.realExpense == 0 && $0.plannedExpense > 0 }
+        let diario = sinAnotar.reduce(0) { $0 + $1.plannedExpense }
+        let saldo = dias.last?.balance ?? 0
+        // Ingresos que la planilla ya suma pero todavía no marcaste como recibidos.
+        let porCobrar = dias.reduce(0.0) { suma, d in
+            guard d.income > 0 else { return suma }
+            return suma + FinanceEngine.events(doc: doc, on: d.date)
+                .filter { $0.type == .income && !doc.config.isReceived($0.id, on: d.date) }
+                .reduce(0) { $0 + $1.amount }
+        }
+        let tengo = FinanceEngine.holdings(doc: doc)
+
+        VStack(alignment: .leading, spacing: 8) {
+            Text("De dónde sale este saldo")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.text)
+            Text(DateFormatter.es("d 'de' MMMM").string(from: FinDate.date(date)))
+                .microLabelStyle(Palette.textFaint, size: 9)
+
+            line("El mes empezó con", inicio)
+            if entradas > 0 { line("+ Entradas", entradas, color: FinPalette.income) }
+            if porCobrar > 0 {
+                note("Incluye \(Money.format(porCobrar, doc: doc)) que todavía no marcaste como recibidos.")
+            }
+            if fijos > 0 { line("− Gastos planificados", -fijos, color: FinPalette.expense) }
+            if anotados > 0 { line("− Gastos que anotaste", -anotados, color: FinPalette.expense) }
+            if diario > 0 {
+                line("− Diario de \(sinAnotar.count) día\(sinAnotar.count == 1 ? "" : "s") sin anotar", -diario,
+                     color: FinPalette.expense)
+                note("En un día sin nada anotado la planilla da por gastado el diario. Si no gastaste, ponlo en 0.")
+            }
+            Divider().overlay(Palette.hairline)
+            line("= Saldo del día", saldo, bold: true)
+
+            if isToday {
+                Divider().overlay(Palette.hairline)
+                line(tengo.usesAccounts ? "En tus cuentas hoy" : "Tienes hoy", tengo.today, bold: true)
+                let diferencia = tengo.today - saldo
+                if abs(diferencia) >= 0.01 {
+                    line("Diferencia", diferencia,
+                         color: diferencia >= 0 ? FinPalette.income : FinPalette.expense)
+                    if abs(tengo.unassigned) >= 0.01 {
+                        note("Hay \(Money.format(abs(tengo.unassigned), doc: doc)) de gastos sin banco: la planilla los resta, tus cuentas no.")
+                    }
+                    if porCobrar > 0 {
+                        note("Los ingresos sin confirmar cuentan en la planilla, no en tus cuentas.")
+                    }
+                } else {
+                    note("Coincide con la planilla.")
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 300, alignment: .leading)
+    }
+
+    private func line(_ label: String, _ value: Double, color: Color = Palette.text, bold: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(.system(size: 12, weight: bold ? .semibold : .regular))
+                .foregroundStyle(bold ? Palette.text : Palette.textMuted)
+            Spacer(minLength: 8)
+            Text((value < 0 ? "-" : "") + Money.format(abs(value), doc: doc))
+                .font(.system(size: 12, weight: bold ? .bold : .medium, design: .monospaced))
+                .foregroundStyle(color)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundStyle(Palette.textFaint)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
