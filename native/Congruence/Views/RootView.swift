@@ -104,11 +104,10 @@ struct RootView: View {
                 page(s)
                     .environment(\.phonePlus, PhonePlus(tick: plusTicks[s] ?? 0))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Sin animación: mover toda la pantalla cuadro a cuadro
+                    // era lo que más costaba al cambiar de sección.
                     .opacity(activa ? 1 : 0)
-                    // La pantalla nueva entra desde el lado de la barra, que
-                    // es de donde la pediste; la anterior sólo se apaga.
-                    .offset(x: activa ? 0 : -16)
-                    .animation(.easeOut(duration: 0.22), value: activa)
+                    .transaction { $0.animation = nil }
                     .allowsHitTesting(activa)
                     .disabled(!activa)
                     .accessibilityHidden(!activa)
