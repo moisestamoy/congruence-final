@@ -106,6 +106,7 @@ struct StatsView: View {
     private func pulse(_ e: StatsEngine, _ dias: [Date]) -> some View {
         HStack(spacing: isCompact ? 8 : 14) {
             tile("Congruencia", "\(e.average(dias))%", "promedio del período", accent: true)
+                .emphasized()
                 .staggeredAppear(0)
             tile("Días activos", "\(e.activeDays(dias))", "de \(dias.count) días")
                 .staggeredAppear(1)

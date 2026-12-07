@@ -211,6 +211,7 @@ struct BodyView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .cardSurface(Radius.panel)
+        .emphasized(radius: Radius.panel)
     }
 
     private func titular(_ r: Double?) -> String {

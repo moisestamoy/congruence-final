@@ -565,6 +565,7 @@ struct MetricCards: View {
                 }
             }
         }
+        .emphasized()
         .sheet(isPresented: $confirmingIncome) { PendingIncomeSheet() }
     }
 

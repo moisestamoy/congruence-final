@@ -13,6 +13,7 @@ struct SettingsView: View {
     var onLogin: () -> Void = {}
 
     @AppStorage("translucency") private var translucencyRaw = Translucency.medium.rawValue
+    @AppStorage(Emphasis.key) private var emphasisOn = true
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
     @Environment(FinanceStore.self) private var finances
@@ -52,6 +53,13 @@ struct SettingsView: View {
                     }
                     divider
                     #endif
+                    row("Tarjeta destacada", detail: "La cifra principal de cada pantalla, en una tarjeta al revés.") {
+                        Toggle("", isOn: $emphasisOn)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .tint(Palette.accent)
+                    }
+                    divider
                     row("Sonidos", detail: "Al guardar una nota o anotar un movimiento.") {
                         Toggle("", isOn: Binding(get: { tasks.document.soundEnabled },
                                                  set: { _ in tasks.toggleSound() }))
