@@ -100,6 +100,16 @@ final class DiaryStore {
         onNotesChange?()
     }
 
+    /// Un cambio cualquiera al documento, guardado, subido y con deshacer si
+    /// lleva nombre. Lo usan las tareas.
+    func edit(_ name: String?, _ change: (inout DiaryDocument) -> Void) {
+        let antes = document
+        change(&document)
+        guard document != antes else { return }
+        commit()
+        if let name { registerUndo(name, restoring: antes) }
+    }
+
     func toggleSound() {
         document.soundEnabled.toggle()
         commit()

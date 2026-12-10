@@ -82,6 +82,7 @@ enum WidgetBridge {
             destino = .diary
             UserDefaults.standard.set(true, forKey: "diary.writeNow")
         case "finances": destino = .finances
+        case "tareas", "tasks": destino = .tasks
         default:         destino = .habits
         }
         UserDefaults.standard.set(destino.rawValue, forKey: "section")

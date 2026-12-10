@@ -1,17 +1,18 @@
 import SwiftUI
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case habits, finances, diary, body, stats, settings
+    case habits, tasks, finances, diary, body, stats, settings
 
     /// Las secciones de trabajo, en el orden de la barra. Configuración va
     /// aparte, abajo.
-    static let main: [AppSection] = [.habits, .finances, .diary, .body, .stats]
+    static let main: [AppSection] = [.habits, .tasks, .finances, .diary, .body, .stats]
 
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
         case .habits:   return "square.grid.2x2"
+        case .tasks:    return "checklist"
         case .finances: return "wallet.bifold"
         case .diary:    return "book.closed"
         case .body:     return "heart.text.square"
@@ -23,6 +24,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .habits:   return "Hábitos"
+        case .tasks:    return "Tareas"
         case .finances: return "Finanzas"
         case .diary:    return "Diario"
         case .body:     return "Cuerpo"

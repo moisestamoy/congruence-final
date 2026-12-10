@@ -648,5 +648,83 @@ do {
     check(m.config.accounts.count == 1, "y la configuración sigue entera")
 }
 
+
+// MARK: Tareas
+seccion("Tareas: lo que se escribe")
+do {
+    func at(_ d: String, _ h: Int) -> Date {
+        Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: day(d))!
+    }
+    let jueves = at("2026-12-10", 12)
+    var g = TaskGroup(name: "Casa", color: "#fff"); g.id = "casa"
+    var p = TaskParse.parse("Llamar al contador mañana 10am #casa !", groups: [g], now: jueves)
+    check(p.text == "Llamar al contador" && p.deadline == "2026-12-11" && p.time == "10:00"
+          && p.groupId == "casa" && p.important, "mañana 10am #casa !: \(p)")
+    p = TaskParse.parse("Pagar seguro el lunes", now: jueves)
+    check(p.text == "Pagar seguro" && p.deadline == "2026-12-14", "el lunes: \(p)")
+    p = TaskParse.parse("Revisar contrato en 3 días", now: jueves)
+    check(p.text == "Revisar contrato" && p.deadline == "2026-12-13", "en 3 días: \(p)")
+    p = TaskParse.parse("Reunión viernes 18:30", now: jueves)
+    check(p.text == "Reunión" && p.deadline == "2026-12-11" && p.time == "18:30", "viernes 18:30: \(p)")
+    p = TaskParse.parse("Aprender piano algún día", now: jueves)
+    check(p.text == "Aprender piano" && p.someday && p.deadline == nil, "algún día: \(p)")
+    p = TaskParse.parse("Llamar a mamá a las 5", now: jueves)
+    check(p.text == "Llamar a mamá" && p.time == "17:00" && p.deadline == "2026-12-10", "a las 5: \(p)")
+    p = TaskParse.parse("Comprar 2 kilos de pan", now: jueves)
+    check(p.text == "Comprar 2 kilos de pan" && !p.understoodSomething, "un número suelto no es fecha: \(p)")
+    p = TaskParse.parse("Entregar el 15 de enero", now: jueves)
+    check(p.deadline == "2027-01-15" && p.text == "Entregar", "15 de enero: \(p)")
+    p = TaskParse.parse("Mandar factura hoy", now: at("2026-12-11", 2))
+    check(p.deadline == "2026-12-10", "a las 2 AM hoy sigue siendo ayer: \(p)")
+    p = TaskParse.parse("Ir #nada", groups: [g], now: jueves)
+    check(p.text == "Ir #nada" && p.groupId == nil, "un grupo que no existe queda en el texto")
+
+    seccion("Tareas: grupos por fecha")
+    let hoy = day("2026-12-10")
+    func t(_ d: String?, someday: Bool = false) -> TodoTask { TodoTask(text: "x", deadline: d, someday: someday) }
+    check(TaskBucket.of(t("2026-12-09"), today: hoy) == .overdue, "ayer: atrasada")
+    check(TaskBucket.of(t("2026-12-10"), today: hoy) == .today, "hoy")
+    check(TaskBucket.of(t("2026-12-11"), today: hoy) == .tomorrow, "mañana")
+    check(TaskBucket.of(t("2026-12-17"), today: hoy) == .week, "en 7 días")
+    check(TaskBucket.of(t("2026-12-18"), today: hoy) == .later, "en 8 días: más adelante")
+    check(TaskBucket.of(t(nil), today: hoy) == .undated, "sin fecha")
+    check(TaskBucket.of(t(nil, someday: true), today: hoy) == .someday, "algún día")
+
+    seccion("Tareas: guardar sin perder nada")
+    let url = tmp.appendingPathComponent("tasks-\(UUID().uuidString).json")
+    var doc = DiaryDocument.empty
+    doc.raw["tasks"] = .array([.object(["id": .string("vieja"), "text": .string("Vieja"), "completed": .bool(false),
+                                        "priority": .null, "deadline": .null, "groupId": .null,
+                                        "inProgress": .bool(true), "fromNote": .string("n1"), "tier": .string("key")])])
+    try! JSONEncoder().encode(doc).write(to: url)
+    let ds = DiaryStore(fileURL: url)
+    check(ds.tasks.first?.important == true, "una 'prioritaria' de antes cuenta como importante")
+    ds.updateTask("vieja", "x") { $0.text = "Vieja editada" }
+    let o = ds.document.raw["tasks"]?.arrayValue?.first?.objectValue
+    check(o?["inProgress"] == .bool(true) && o?["fromNote"] == .string("n1") && o?["text"] == .string("Vieja editada"),
+          "los campos que no conoce viajan intactos")
+    let nueva = ds.addTask(TaskParse.parse("Nueva mañana", now: Date()))
+    check(nueva != nil && ds.tasks.count == 2 && ds.tasks.first?.id == nueva?.id, "la nueva va arriba")
+    ds.toggleTask("vieja")
+    check(ds.tasks.first { $0.id == "vieja" }?.completed == true && ds.doneTasks().count == 1, "marcar hecha")
+
+    // Dos dispositivos crean una tarea cada uno: quedan las dos.
+    var base = DiaryDocument.empty
+    base.tasks = [TodoTask(text: "común")]
+    var local = base, remoto = base
+    local.tasks.insert(TodoTask(text: "del Mac"), at: 0)
+    remoto.tasks.insert(TodoTask(text: "del iPhone"), at: 0)
+    let mezcla = DiaryDocument(raw: JSONMerge.threeWay(base: base.json, local: local.json, remote: remoto.json).objectValue ?? [:])
+    check(Set(mezcla.tasks.map(\.text)) == ["común", "del Mac", "del iPhone"],
+          "las tareas nuevas de cada dispositivo se suman: \(mezcla.tasks.map(\.text))")
+
+    let hs = store([])
+    ds.convertToHabit(nueva!.id, weekly: 3, pillar: .fisico, habits: hs)
+    let h = hs.document.habits.last
+    check(h?.title == "NUEVA" && h?.weeklyTarget == 3 && h?.pillar == .fisico, "convertir en hábito crea el hábito")
+    check(ds.tasks.first { $0.id == nueva!.id }.map { $0.completed && $0.habitId == h?.id } == true,
+          "y la tarea queda hecha y apunta al hábito")
+}
+
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")
 exit(fallos == 0 ? 0 : 1)

@@ -121,6 +121,7 @@ struct RootView: View {
     private func page(_ s: AppSection) -> some View {
         switch s {
         case .habits:   TodayView()
+        case .tasks:    TasksView()
         case .finances: FinancesView()
         case .diary:    DiaryView()
         case .body:     BodyView()

@@ -266,6 +266,7 @@ struct PhoneTabBar: View {
     private var plusLabel: String {
         switch selection {
         case .habits:   return "Nuevo hábito"
+        case .tasks:    return "Nueva tarea"
         case .finances: return "Nuevo movimiento"
         case .diary:    return "Escribir en el diario"
         case .body, .stats, .settings: return ""
