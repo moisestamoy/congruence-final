@@ -849,6 +849,8 @@ extension FinanceEngine {
         while HabitDay.key(dia) <= fin, pasos < 40 {
             let k = HabitDay.key(dia)
             for e in prep.events(on: k) {
+                // Un fijo que ya marcaste pagado no está por venir.
+                if e.type == .expense, doc.paidFixed.contains("\(e.id)|\(k.prefix(7))") { continue }
                 let pend = e.type == .income && !prep.config.isReceived(e.id, on: k)
                 out.append(Coming(id: "e|\(e.id)|\(k)", date: k, title: titulo(e.note, e.category),
                                   amount: e.amount, isIncome: e.type == .income, pending: pend))

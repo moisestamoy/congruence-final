@@ -42,7 +42,8 @@ struct FinancesView: View {
                 DayCloseBanner(onAddExpense: { addingOn = $0 })
                 FinanceFigures(doc: doc,
                                onSetBalance: { store.setCurrentBalance($0) },
-                               onEditAccounts: { editingAccounts = true })
+                               onEditAccounts: { editingAccounts = true },
+                               onOpenGoals: { showingGoals = true })
                     .padding(.vertical, 4)
                 controlBar
 
@@ -149,17 +150,6 @@ struct FinancesView: View {
                 }
             }
             Spacer()
-            Button { showingGoals = true } label: {
-                Image(systemName: "trophy")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.textMuted)
-                    .frame(width: 36, height: 36)
-                    .background(RoundedRectangle(cornerRadius: Radius.row).fill(Palette.fill(0.04)))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.row).stroke(Palette.hairlineFaint, lineWidth: 1))
-            }
-            .buttonStyle(.pressable)
-            .help("Metas de ahorro")
-            .accessibilityLabel("Metas de ahorro")
             alertsButton(alerts)
             Button { newTransaction = true } label: {
                 HStack(spacing: 6) {

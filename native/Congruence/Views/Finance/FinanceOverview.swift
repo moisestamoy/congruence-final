@@ -18,6 +18,7 @@ struct FinanceFigures: View {
     let doc: FinancesDocument
     let onSetBalance: (Double) -> Void
     var onEditAccounts: () -> Void = {}
+    var onOpenGoals: () -> Void = {}
 
     @Environment(\.isCompact) private var isCompact
     @State private var showingAccounts = false
@@ -34,19 +35,13 @@ struct FinanceFigures: View {
     var body: some View {
         let h = FinanceEngine.holdings(doc: doc)
         let porCobrar = FinanceEngine.pendingIncome(doc: doc).reduce(0) { $0 + $1.event.amount }
-        let libre = h.today - commitments
-        let o = FinanceEngine.outlook(doc: doc)
-        let ritmo = FinanceEngine.dailyPace(doc: doc)
+        let mes = currentMonth
 
         let celdas: [AnyView] = [
             AnyView(tienes(h)),
-            AnyView(figure("Libre seguro", signed(libre, doc),
-                           color: libre < 0 ? FinPalette.expense : FinPalette.income,
-                           detail: Text(porCobrar > 0 ? "si cobras \(signed(libre + porCobrar, doc))" : "sin cobros pendientes"),
-                           help: porCobrar > 0 ? "Marca lo que ya cobraste" : nil,
-                           action: porCobrar > 0 ? { confirmingIncome = true } : nil)),
-            AnyView(llegas(o, porCobrar: porCobrar)),
-            AnyView(alDia(ritmo))
+            AnyView(gastado(mes)),
+            AnyView(ingresos(mes, porCobrar: porCobrar)),
+            AnyView(ahorro(h))
         ]
 
         Group {
@@ -72,6 +67,48 @@ struct FinanceFigures: View {
             }
         }
         .sheet(isPresented: $confirmingIncome) { PendingIncomeSheet() }
+    }
+
+    private var currentMonth: MonthProjection? {
+        let c = FinanceEngine.calendar.dateComponents([.year, .month], from: Date())
+        return FinanceEngine.months(from: c.year!, c.month!, horizon: 1, doc: doc).first
+    }
+
+    // MARK: Gastado, ingresos y ahorro
+
+    private func gastado(_ mes: MonthProjection?) -> some View {
+        let hoy = FinDate.todayKey()
+        let dias = Set(mes?.days.map(\.date) ?? [])
+        let gastado = doc.realExpenses.filter { dias.contains($0.date) && $0.date <= hoy }
+            .reduce(0) { $0 + $1.amount }
+        let presupuesto = mes.map { FinanceEngine.prepared(doc).budget(for: $0.id) } ?? 0
+        return figure("Gastado este mes", Money.format(gastado, doc: doc),
+                      color: presupuesto > 0 && gastado > presupuesto ? FinPalette.expense : Palette.text,
+                      detail: Text(presupuesto > 0 ? "de \(Money.format(presupuesto, doc: doc)) del día a día" : "del día a día"))
+    }
+
+    private func ingresos(_ mes: MonthProjection?, porCobrar: Double) -> some View {
+        let entro = mes.map { FinanceEngine.stats(for: $0, doc: doc).incomeSoFar } ?? 0
+        let objetivo = doc.config.raw["monthlyIncomeGoal"]?.doubleValue ?? 0
+        var detalle = objetivo > 0 ? Text("de \(Money.format(objetivo, doc: doc))") : Text("cobrado")
+        if porCobrar > 0 {
+            detalle = detalle + Text(" · \(Money.format(porCobrar, doc: doc)) por cobrar")
+        }
+        return figure("Ingresos del mes", Money.format(entro, doc: doc),
+                      color: objetivo > 0 && entro >= objetivo ? FinPalette.income : Palette.text,
+                      detail: detalle,
+                      help: porCobrar > 0 ? "Marca lo que ya cobraste" : nil,
+                      action: porCobrar > 0 ? { confirmingIncome = true } : nil)
+    }
+
+    private func ahorro(_ h: FinanceEngine.Holdings) -> some View {
+        let year = String(FinanceEngine.calendar.component(.year, from: Date()))
+        let ahorrado = h.today + doc.savingsEntries.filter { $0.date.hasPrefix(year) }.reduce(0) { $0 + $1.amount }
+        let meta = doc.annualGoal
+        let pct = meta > 0 ? Int((max(ahorrado, 0) / meta * 100).rounded()) : 0
+        return figure("Ahorro", signed(ahorrado, doc),
+                      detail: Text("de \(Money.format(meta, doc: doc)) · \(pct) %"),
+                      help: "Metas y aportes", action: onOpenGoals)
     }
 
     private func figure(_ label: String, _ value: String, color: Color = Palette.text,
@@ -169,46 +206,18 @@ struct FinanceFigures: View {
         showingAccounts = false
     }
 
-    // MARK: Llegas hasta
-
-    @ViewBuilder
-    private func llegas(_ o: FinanceEngine.Outlook?, porCobrar: Double) -> some View {
-        let sinCobro = porCobrar > 0 ? " si no cobras" : ""
-        if let o, let corto = o.shortDate {
-            let hoy = FinDate.todayKey()
-            let antes = FinanceEngine.calendar.date(byAdding: .day, value: -1, to: FinDate.date(corto))
-                .map(HabitDay.key) ?? corto
-            figure("Con lo seguro llegas hasta", corto <= hoy ? "Hoy no" : shortDay(antes),
-                   color: Palette.warning,
-                   detail: Text("el \(DateFormatter.es("d").string(from: FinDate.date(corto))) faltan ")
-                       + Text(Money.format(o.shortBy, doc: doc)).foregroundColor(FinPalette.expense)
-                       + Text(sinCobro))
-        } else if let o {
-            figure(porCobrar > 0 ? "Con lo seguro llegas hasta" : "Llegas hasta", "Fin de mes",
-                   color: FinPalette.income,
-                   detail: Text("cierras con \(signed(porCobrar > 0 ? o.safeEndBalance : o.endBalance, doc))\(sinCobro)"))
-        } else {
-            figure("Llegas hasta", "—", detail: Text("el ciclo todavía no empezó"))
-        }
-    }
-
-    // MARK: Al día
-
-    @ViewBuilder
-    private func alDia(_ r: FinanceEngine.DailyPace?) -> some View {
-        if let r {
-            figure(r.daysAhead > 0 ? "Puedes gastar al día" : "Te queda para hoy",
-                   signed(r.perDay, doc),
-                   color: r.perDay < 0 ? FinPalette.expense : Palette.text,
-                   detail: Text("vas a \(Money.format(r.average.rounded(), doc: doc)) al día")
-                       + Text(r.daysAhead > 0 ? " · quedan \(r.daysAhead) días" : ""))
-        } else {
-            figure("Puedes gastar al día", "—", detail: Text("sin presupuesto este mes"))
-        }
-    }
 }
 
 // MARK: - En qué se va el mes
+
+/// "🍔 comida fuera" → "Comida fuera": sin el emoji y con mayúscula inicial.
+func financeLabel(_ s: String) -> String {
+    let sinEmoji = String(s.unicodeScalars.drop { !($0.properties.isAlphabetic || $0.properties.numericType != nil) })
+        .trimmingCharacters(in: .whitespaces)
+    let base = sinEmoji.isEmpty ? s : sinEmoji
+    let limpio = base == base.uppercased() && base.count > 3 ? base.lowercased() : base
+    return limpio.prefix(1).uppercased() + limpio.dropFirst()
+}
 
 struct FinanceSpending: View {
     let month: MonthProjection
@@ -217,11 +226,11 @@ struct FinanceSpending: View {
     @Environment(FinanceStore.self) private var store
     @State private var editing: String?
     @State private var draft = ""
+    @State private var showingFixed = false
 
     private struct Cat: Identifiable {
         let id: String
         var spent: Double
-        var merged: [String] = []
     }
 
     private struct Fixed: Identifiable {
@@ -239,7 +248,6 @@ struct FinanceSpending: View {
         for n in nombres {
             if let base = out.keys.first(where: { n.hasPrefix($0 + " ") }) {
                 out[base]!.spent += gastos[n] ?? 0
-                out[base]!.merged.append(n)
             } else {
                 out[n] = Cat(id: n, spent: gastos[n] ?? 0)
             }
@@ -247,13 +255,16 @@ struct FinanceSpending: View {
         return out.values.sorted { $0.spent > $1.spent }
     }
 
+    static func title(_ note: String?, _ category: String) -> String {
+        if let n = note?.trimmingCharacters(in: .whitespaces), !n.isEmpty { return financeLabel(n) }
+        return financeLabel(category)
+    }
+
     var body: some View {
         let hoy = FinDate.todayKey()
         let ym = month.id
         let dias = Set(month.days.map(\.date))
-        let reales = doc.realExpenses.filter { dias.contains($0.date) }
-        let hastaHoy = reales.filter { $0.date <= hoy }
-        let despues = reales.filter { $0.date > hoy }.sorted { $0.date < $1.date }
+        let hastaHoy = doc.realExpenses.filter { dias.contains($0.date) && $0.date <= hoy }
         let cats = Self.merge(Dictionary(hastaHoy.map { ($0.category, $0.amount) }, uniquingKeysWith: +))
         let variable = hastaHoy.reduce(0) { $0 + $1.amount }
         let presupuesto = FinanceEngine.prepared(doc).budget(for: ym)
@@ -262,139 +273,137 @@ struct FinanceSpending: View {
                 .map { Fixed(event: $0, date: d.date, paid: doc.paidFixed.contains("\($0.id)|\(ym)")) }
         }
         let totalFijos = fijos.reduce(0) { $0 + $1.event.amount }
-        let totalDespues = despues.reduce(0) { $0 + $1.amount }
-        let total = variable + totalFijos + totalDespues
+        let porPagar = fijos.filter { !$0.paid }
         let esteMes = hoy.hasPrefix(ym)
         let esperado: Double? = esteMes
             ? presupuesto * Double(Int(hoy.suffix(2)) ?? 0) / Double(month.days.count) : nil
 
         VStack(alignment: .leading, spacing: 0) {
             OverviewHeader(title: "En qué se va \(DateFormatter.es("MMMM").string(from: FinDate.date(ym + "-01")))",
-                           trailing: Text(Money.format(total, doc: doc)).foregroundColor(FinPalette.expense))
+                           trailing: Text(Money.format(variable + totalFijos, doc: doc)))
 
-            group("Del día a día", presupuesto > 0
-                  ? "\(Money.format(variable, doc: doc)) de \(Money.format(presupuesto, doc: doc))"
-                  : Money.format(variable, doc: doc))
-            if presupuesto > 0 {
-                PaceBar(value: variable / presupuesto, marker: esperado.map { $0 / presupuesto })
-                    .padding(.bottom, 6)
-                if let esperado, abs(variable - esperado) >= 1 {
-                    Text(variable > esperado
-                         ? "Vas \(Money.format(variable - esperado, doc: doc)) por encima de lo esperado a esta altura (la raya)."
-                         : "Vas \(Money.format(esperado - variable, doc: doc)) por debajo de lo esperado a esta altura (la raya).")
-                        .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
-                        .padding(.bottom, 6)
+            // El día a día: lo gastado frente al presupuesto, con una raya
+            // donde deberías ir a esta altura del mes.
+            HStack(alignment: .firstTextBaseline) {
+                Text("Día a día").font(.system(size: 13)).foregroundStyle(Palette.textMuted)
+                Spacer()
+                if presupuesto > 0 {
+                    Text(Money.format(variable, doc: doc))
+                        .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(Palette.text)
+                    + Text(" de \(Money.format(presupuesto, doc: doc))")
+                        .font(.system(size: 13)).foregroundColor(Palette.textFaint)
                 }
             }
+            .padding(.top, 16).padding(.bottom, 8)
+            if presupuesto > 0 {
+                PaceBar(value: variable / presupuesto, marker: esperado.map { $0 / presupuesto }, height: 4)
+                    .help(esperado.map { e in
+                        variable > e ? "\(Money.format(variable - e, doc: doc)) por encima de lo esperado a hoy (la raya)"
+                                     : "\(Money.format(e - variable, doc: doc)) por debajo de lo esperado a hoy (la raya)"
+                    } ?? "")
+                    .padding(.bottom, 10)
+            }
             if cats.isEmpty {
-                line { Text("Nada anotado todavía.").foregroundStyle(Palette.textFaint) }
+                Text("Nada anotado todavía.")
+                    .font(.system(size: 14)).foregroundStyle(Palette.textFaint)
+                    .padding(.vertical, 10)
             }
             ForEach(cats) { c in categoryRow(c) }
 
             if !fijos.isEmpty {
-                let pagado = fijos.filter(\.paid).reduce(0) { $0 + $1.event.amount }
-                group("Fijos", pagado >= totalFijos ? "todo pagado"
-                      : "\(Money.format(totalFijos - pagado, doc: doc)) por pagar")
-                ForEach(fijos) { f in fixedRow(f, hoy: hoy, ym: ym) }
-            }
-
-            if !despues.isEmpty {
-                group("Anotados para más adelante", Money.format(totalDespues, doc: doc))
-                ForEach(despues) { g in
-                    line {
-                        Text(Self.title(g.note, g.category)).foregroundStyle(Palette.text)
-                        Text(shortDay(g.date)).font(.system(size: 12)).foregroundStyle(Palette.textFaint)
-                        Spacer(minLength: 8)
-                        amount(g.amount)
+                Button {
+                    withAnimation(.smooth(duration: 0.25)) { showingFixed.toggle() }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("Fijos").font(.system(size: 13)).foregroundStyle(Palette.textMuted)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Palette.textFaint)
+                            .rotationEffect(.degrees(showingFixed || !porPagar.isEmpty ? 90 : 0))
+                        Spacer()
+                        Text(porPagar.isEmpty ? "todo pagado · \(Money.format(totalFijos, doc: doc))"
+                             : "\(Money.format(porPagar.reduce(0) { $0 + $1.event.amount }, doc: doc)) por pagar")
+                            .font(.system(size: 13)).monospacedDigit()
+                            .foregroundStyle(Palette.textFaint)
                     }
+                    .padding(.top, 22).padding(.bottom, 6)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.pressable)
+                // Lo pagado se pliega; lo que falta se ve siempre.
+                ForEach(fijos.filter { showingFixed || !$0.paid }) { f in fixedRow(f, hoy: hoy, ym: ym) }
             }
         }
     }
 
-    static func title(_ note: String?, _ category: String) -> String {
-        if let n = note?.trimmingCharacters(in: .whitespaces), !n.isEmpty { return n.unshouted }
-        return category
-    }
-
-    private func group(_ title: String, _ trailing: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
-            Spacer()
-            Text(trailing).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.textMuted)
-        }
-        .padding(.top, 18).padding(.bottom, 6)
-    }
-
-    private func line<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+    private func row<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(Palette.hairlineFaint).frame(height: 1)
-            HStack(alignment: .firstTextBaseline, spacing: 8) { content() }
+            HStack(alignment: .firstTextBaseline, spacing: 10) { content() }
                 .font(.system(size: 14))
-                .padding(.vertical, 9)
+                .padding(.vertical, 10)
         }
-    }
-
-    private func amount(_ n: Double, faded: Bool = false) -> some View {
-        Text(Money.format(n, doc: doc))
-            .font(.system(size: 14, weight: .semibold)).monospacedDigit()
-            .foregroundStyle(faded ? Palette.textFaint : Palette.text)
     }
 
     private func categoryRow(_ c: Cat) -> some View {
         let limite = doc.categoryBudgets[c.id] ?? 0
-        let pct = limite > 0 ? c.spent / limite : 0
         return VStack(spacing: 0) {
-            line {
-                Text(c.id).foregroundStyle(Palette.text).lineLimit(1)
-                if !c.merged.isEmpty {
-                    Text("incluye " + c.merged.map { String($0.dropFirst(c.id.count + 1)) }.joined(separator: ", "))
-                        .font(.system(size: 12)).foregroundStyle(Palette.textFaint).lineLimit(1)
-                }
+            row {
+                Text(financeLabel(c.id)).foregroundStyle(Palette.text).lineLimit(1)
                 Spacer(minLength: 8)
                 if editing == c.id {
-                    DarkField(placeholder: "Límite", text: $draft, width: 80, kind: .amount)
+                    DarkField(placeholder: "Límite al mes", text: $draft, width: 110, kind: .amount)
                         .onSubmit { commit(c.id) }
                     Button("Listo") { commit(c.id) }
                         .buttonStyle(.pressable)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Palette.accent)
                 } else {
-                    Button {
-                        draft = limite > 0 ? String(Int(limite)) : ""
-                        editing = c.id
-                    } label: {
-                        Text(limite > 0 ? "de \(Money.format(limite, doc: doc))" : "ponerle límite")
+                    if limite > 0 {
+                        Text("de \(Money.format(limite, doc: doc))")
                             .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                     }
-                    .buttonStyle(.pressable)
-                    .help("Límite mensual de esta categoría")
-                    amount(c.spent)
+                    Text(Money.format(c.spent, doc: doc))
+                        .monospacedDigit()
+                        .foregroundStyle(limite > 0 && c.spent > limite ? FinPalette.expense : Palette.text)
                 }
             }
-            if limite > 0 {
-                PaceBar(value: pct, height: 3)
-                    .padding(.bottom, 6)
+            if limite > 0 && editing != c.id {
+                PaceBar(value: c.spent / limite, height: 2).padding(.bottom, 8)
             }
         }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button(limite > 0 ? "Cambiar límite…" : "Poner límite…") {
+                draft = limite > 0 ? String(Int(limite)) : ""
+                editing = c.id
+            }
+            if limite > 0 {
+                Button("Quitar límite") { store.setCategoryBudget(c.id, 0) }
+            }
+        }
+        .help("Clic derecho para poner un límite")
     }
 
     private func fixedRow(_ f: Fixed, hoy: String, ym: String) -> some View {
         Button {
             withAnimation(.smooth(duration: 0.3)) { store.togglePaid(f.event.id, yearMonth: ym) }
         } label: {
-            line {
+            row {
+                Image(systemName: f.paid ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(f.paid ? Palette.textFaint : Palette.textMuted)
                 Text(Self.title(f.event.note, f.event.category))
-                    .foregroundStyle(f.paid ? Palette.textMuted : Palette.text).lineLimit(1)
+                    .foregroundStyle(f.paid ? Palette.textFaint : Palette.text).lineLimit(1)
+                Spacer(minLength: 8)
                 if !f.paid {
                     Text(shortDay(f.date)).font(.system(size: 12))
                         .foregroundStyle(f.date < hoy ? Palette.warning : Palette.textFaint)
                 }
-                Spacer(minLength: 8)
-                Text(f.paid ? "pagado" : "marcar pagado")
-                    .font(.system(size: 12))
-                    .foregroundStyle(f.paid ? FinPalette.income : Palette.textFaint)
-                amount(f.event.amount, faded: f.paid)
+                Text(Money.format(f.event.amount, doc: doc))
+                    .monospacedDigit()
+                    .foregroundStyle(f.paid ? Palette.textFaint : Palette.text)
             }
             .contentShape(Rectangle())
         }
@@ -421,36 +430,34 @@ struct FinanceComing: View {
         let o = FinanceEngine.outlook(doc: doc)
         let hoy = FinDate.todayKey()
         VStack(alignment: .leading, spacing: 0) {
-            OverviewHeader(title: "Lo que viene", trailing: Text("hasta fin de mes").foregroundColor(Palette.textMuted))
-                .padding(.bottom, 6)
+            OverviewHeader(title: "Lo que viene", trailing: Text(""))
             if lista.isEmpty {
                 Text("Nada más este mes.")
                     .font(.system(size: 14)).foregroundStyle(Palette.textFaint)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
             }
             ForEach(lista) { c in
                 let fila = VStack(spacing: 0) {
-                    Rectangle().fill(Palette.hairlineFaint).frame(height: 1)
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(c.date <= hoy ? "atrasado" : shortDay(c.date))
-                            .font(.system(size: 12))
-                            .foregroundStyle(c.date <= hoy ? Palette.warning : Palette.textMuted)
-                            .frame(width: 58, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(FinanceSpending.title(c.title, ""))
-                                .font(.system(size: 14)).foregroundStyle(Palette.text).lineLimit(1)
-                            if c.pending {
-                                Text("por cobrar").font(.system(size: 11)).foregroundStyle(Palette.warning)
-                            }
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(c.date <= hoy ? "Atrasado" : shortDay(c.date))
+                            .font(.system(size: 13)).monospacedDigit()
+                            .foregroundStyle(c.date <= hoy ? Palette.warning : Palette.textFaint)
+                            .frame(width: 60, alignment: .leading)
+                        Text(financeLabel(c.title))
+                            .font(.system(size: 14)).foregroundStyle(Palette.text).lineLimit(1)
+                        if c.pending {
+                            Text("por cobrar")
+                                .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                         }
                         Spacer(minLength: 8)
                         Text((c.isIncome ? "+" : "−") + Money.format(c.amount, doc: doc))
-                            .font(.system(size: 14, weight: .semibold)).monospacedDigit()
+                            .font(.system(size: 14)).monospacedDigit()
                             .foregroundStyle(c.isIncome ? FinPalette.income : Palette.text)
                     }
                     .padding(.vertical, 10)
-                    .contentShape(Rectangle())
+                    Rectangle().fill(Palette.hairlineFaint).frame(height: 1)
                 }
+                .contentShape(Rectangle())
                 if c.pending {
                     Button { confirmingIncome = true } label: { fila }
                         .buttonStyle(.pressable)
@@ -460,25 +467,25 @@ struct FinanceComing: View {
                 }
             }
             if let o {
-                Rectangle().fill(Palette.text.opacity(0.8)).frame(height: 1).padding(.top, 14)
-                endLine("Cierras el mes con", o.endBalance, strong: true)
-                    .padding(.top, 10)
-                if o.pending > 0 {
-                    endLine("Si no cobras lo pendiente", o.safeEndBalance, strong: false)
-                        .padding(.top, 4)
+                VStack(spacing: 6) {
+                    endLine(o.pending > 0 ? "Fin de mes, si cobras" : "Fin de mes", o.endBalance, strong: true)
+                    if o.pending > 0 {
+                        endLine("Fin de mes, si no cobras", o.safeEndBalance, strong: false)
+                    }
                 }
+                .padding(.top, 18)
             }
         }
         .sheet(isPresented: $confirmingIncome) { PendingIncomeSheet() }
     }
 
     private func endLine(_ label: String, _ n: Double, strong: Bool) -> some View {
-        HStack {
-            Text(label).font(.system(size: 14)).foregroundStyle(strong ? Palette.text : Palette.textMuted)
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).font(.system(size: 13)).foregroundStyle(strong ? Palette.text : Palette.textMuted)
             Spacer()
             Text(signed(n, doc))
-                .font(.system(size: 14, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(n < 0 ? FinPalette.expense : FinPalette.income)
+                .font(.system(size: strong ? 16 : 14, weight: strong ? .semibold : .regular)).monospacedDigit()
+                .foregroundStyle(n < 0 ? FinPalette.expense : (strong ? Palette.text : Palette.textMuted))
                 .contentTransition(.numericText())
         }
     }
@@ -495,10 +502,11 @@ private struct OverviewHeader: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text)
                 Spacer()
-                trailing.font(.system(size: 14, weight: .semibold)).monospacedDigit()
+                trailing.font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                    .foregroundColor(Palette.text)
             }
-            .padding(.bottom, 10)
-            Rectangle().fill(Palette.text.opacity(0.8)).frame(height: 1)
+            .padding(.bottom, 12)
+            Rectangle().fill(Palette.hairline).frame(height: 1)
         }
     }
 }
@@ -511,14 +519,14 @@ private struct PaceBar: View {
 
     var body: some View {
         let color = value > 1 ? FinPalette.expense
-            : (marker.map { value > $0 } ?? (value >= 0.8)) ? Palette.warning : Palette.textMuted
+            : (marker.map { value > $0 + 0.02 } ?? (value >= 0.8)) ? Palette.warning : Palette.textMuted
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.fill(0.08))
+                Capsule().fill(Palette.fill(0.07))
                 Capsule().fill(color).frame(width: g.size.width * min(max(value, 0), 1))
                 if let marker {
                     Rectangle().fill(Palette.text)
-                        .frame(width: 2, height: height + 8)
+                        .frame(width: 1.5, height: height + 8)
                         .offset(x: g.size.width * min(max(marker, 0), 1) - 1)
                 }
             }
