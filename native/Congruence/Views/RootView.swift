@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// El marco de la app: la barra lateral y la sección elegida.
@@ -95,20 +97,36 @@ struct RootView: View {
                     // era lo que más costaba al cambiar de sección.
                     .opacity(activa ? 1 : 0)
                     .transaction { $0.animation = nil }
+                    // Sin `.disabled` sobre la sección entera: prender y apagar
+                    // cada botón de dos pantallas completas era buena parte de
+                    // lo que tardaba el cambio. Los clics los frena esto; los
+                    // atajos de teclado, `onlyInActiveSection()` donde están.
                     .allowsHitTesting(activa)
-                    .disabled(!activa)
                     .accessibilityHidden(!activa)
                     .zIndex(activa ? 1 : 0)
             }
         }
-        .onChange(of: actual, initial: true) { _, s in visited.insert(s) }
+        .onChange(of: actual, initial: true) { _, s in
+            visited.insert(s)
+            // Lo que estabas escribiendo queda atrás: el teclado no sigue
+            // escribiendo en una pantalla que ya no ves.
+            InputIdle.dropFocus()
+        }
         // Al rato de abrir la app se arman, de a una, las secciones que
         // todavía no abriste: así la primera visita también es inmediata.
+        // Cada una frena la pantalla un momento, así que sólo se arma cuando
+        // llevas un rato sin tocar nada, nunca mientras la estás usando.
         .task {
+            InputIdle.start()
             try? await Task.sleep(for: .seconds(2))
             for s in AppSection.main where !visited.contains(s) {
+                while !Task.isCancelled, !InputIdle.isIdle(for: 1.5) {
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
+                guard !Task.isCancelled else { return }
+                if visited.contains(s) { continue }
                 visited.insert(s)
-                try? await Task.sleep(for: .milliseconds(600))
+                try? await Task.sleep(for: .milliseconds(800))
             }
         }
         // Sólo ocupa lugar si hay algo que avisar.
@@ -127,6 +145,51 @@ struct RootView: View {
         case .stats:    StatsView()
         case .settings: SettingsView(onLogin: { isLoggingIn = true })
         }
+    }
+}
+
+/// Cuándo tocaste la app por última vez: clic, tecla, rueda o arrastre. Sirve
+/// para dejar el trabajo de fondo que frena la pantalla para cuando no la
+/// estás usando.
+enum InputIdle {
+    private static var last = Date()
+    #if os(macOS)
+    private static var monitor: Any?
+    #endif
+
+    static func start() {
+        #if os(macOS)
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .leftMouseDragged]
+        ) { evento in
+            last = Date()
+            return evento
+        }
+        #endif
+    }
+
+    /// En el teléfono no hay forma simple de ver cada toque: ahí sólo cuenta
+    /// el tiempo desde el último cambio de sección o de foco.
+    static func isIdle(for seconds: TimeInterval) -> Bool {
+        #if os(macOS)
+        guard NSApplication.shared.isActive else { return true }
+        #endif
+        return Date().timeIntervalSince(last) >= seconds
+    }
+
+    static func touch() { last = Date() }
+
+    /// Suelta el campo de texto que tenga el foco.
+    static func dropFocus() {
+        touch()
+        #if os(macOS)
+        if let ventana = NSApp.keyWindow, ventana.firstResponder is NSTextView {
+            ventana.makeFirstResponder(nil)
+        }
+        #else
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
     }
 }
 

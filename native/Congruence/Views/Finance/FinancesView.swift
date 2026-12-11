@@ -153,6 +153,7 @@ struct FinancesView: View {
             }
             .buttonStyle(.pressable)
             .keyboardShortcut("n", modifiers: .command)
+            .onlyInActiveSection()
             .help("Nuevo ingreso o gasto (⌘N)")
         }
     }
@@ -507,6 +508,7 @@ struct MetricCards: View {
                         Button("✕") { editingBalance = false }.buttonStyle(.pressable)
                             .foregroundStyle(Palette.textFaint)
                             .keyboardShortcut(.cancelAction)
+                            .onlyInActiveSection()
                             .accessibilityLabel("Cancelar")
                     }
                     .font(.system(size: 12, weight: .bold))
