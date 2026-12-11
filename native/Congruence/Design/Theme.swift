@@ -384,3 +384,39 @@ enum Radius {
     /// Paneles grandes y hojas.
     static let panel: CGFloat = 22
 }
+
+// MARK: - Tema
+
+/// El tema de la app, elegido en Configuración.
+///
+/// - `system`: el de siempre; sigue al Mac (claro u oscuro).
+/// - `dark`: todo oscuro, aunque el Mac esté en claro.
+/// - `framed`: marco y barra lateral negros, y el contenido en una tarjeta
+///   blanca. La idea del tema "Predeterminado" de Woday.
+enum AppTheme: String, CaseIterable {
+    case system, framed, dark
+
+    static let storageKey = "appTheme"
+
+    var label: String {
+        switch self {
+        case .system: return "Sistema"
+        case .framed: return "Marco negro"
+        case .dark:   return "Oscuro"
+        }
+    }
+
+    /// Lo que se le pide a la ventana. El marco es oscuro: la tarjeta de
+    /// adentro se vuelve a poner en claro por su cuenta.
+    var windowScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .framed, .dark: return .dark
+        }
+    }
+
+    /// El negro del marco: el mismo del ícono.
+    static let frameColor = Color(hex: "#0b0b0c")
+    /// La tarjeta del contenido: un blanco apenas cálido, como papel.
+    static let cardColor = Color(hex: "#fdfdfc")
+}

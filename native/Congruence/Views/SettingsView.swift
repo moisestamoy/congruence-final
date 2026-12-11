@@ -13,6 +13,7 @@ struct SettingsView: View {
     var onLogin: () -> Void = {}
 
     @AppStorage("translucency") private var translucencyRaw = Translucency.medium.rawValue
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.system.rawValue
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
     @Environment(FinanceStore.self) private var finances
@@ -58,13 +59,19 @@ struct SettingsView: View {
                     .foregroundStyle(Palette.text)
 
                 section("Apariencia") {
-                    // El tema es siempre el del sistema; no hay nada que elegir.
+                    row("Tema", detail: "Sistema sigue a tu Mac. Marco negro: barra oscura y contenido en blanco. Oscuro: todo de noche.") {
+                        options(AppTheme.allCases, selected: AppTheme(rawValue: themeRaw) ?? .system,
+                                label: \.label) { themeRaw = $0.rawValue }
+                    }
+                    divider
                     #if os(macOS)
+                    if themeRaw != AppTheme.framed.rawValue {
                     row("Fondo de la ventana", detail: "Cuánto deja ver lo que hay detrás.") {
                         options(Translucency.allCases, selected: Translucency(rawValue: translucencyRaw) ?? .medium,
                                 label: \.label) { translucencyRaw = $0.rawValue }
                     }
                     divider
+                    }
                     #endif
                     row("Sonidos", detail: "Al guardar una nota o anotar un movimiento.") {
                         Toggle("", isOn: Binding(get: { tasks.document.soundEnabled },

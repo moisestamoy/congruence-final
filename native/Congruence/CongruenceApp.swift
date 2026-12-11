@@ -76,6 +76,8 @@ struct CongruenceApp: App {
         store.syncWhoop()
     }
 
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.system.rawValue
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -89,8 +91,9 @@ struct CongruenceApp: App {
                 .environment(bodyStore)
                 .environment(auth)
                 .environment(sync)
-                // El tema es siempre el del sistema: no se fija ninguno.
+                // Sistema, Oscuro o Marco negro: se elige en Configuración.
                 .background(AppBackground())
+                .preferredColorScheme(AppTheme(rawValue: themeRaw)?.windowScheme)
                 // Un widget abre la app en su sección, en la ventana que ya está.
                 .onOpenURL { WidgetBridge.open($0) }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
