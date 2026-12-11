@@ -79,7 +79,7 @@ struct SettingsView: View {
                 section("Finanzas") {
                     row("Diseño anterior", detail: financeClassic
                         ? "Finanzas se ve como antes: sólo la planilla y sus tarjetas."
-                        : "Apágalo para la línea de anotar, la franja de arriba y el panel del costado.") {
+                        : "Apágalo para la línea de anotar y la planilla con el día de hoy marcado y desplegable.") {
                         Toggle("", isOn: $financeClassic)
                             .labelsHidden()
                             .toggleStyle(.switch)

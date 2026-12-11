@@ -25,7 +25,6 @@ struct FinancesView: View {
     @State private var addingOn: String?
     /// "Diseño anterior" en Configuración: sin línea, franja ni panel.
     @AppStorage(FinanceLayout.classicKey) private var classic = false
-    @AppStorage(FinanceLayout.sidePanelKey) private var sidePanel = true
 
     init() {
         let c = FinanceEngine.calendar.dateComponents([.year, .month], from: Date())
@@ -52,25 +51,9 @@ struct FinancesView: View {
                             onSetBalance: { store.setCurrentBalance($0) },
                             onOpenGoals: { showingGoals = true },
                             onEditAccounts: { editingAccounts = true })
-                if !classic {
-                    FinanceSummaryStrip(lowest: lowest, doc: doc)
-                }
                 controlBar
 
-                if !classic && sidePanel && !isCompact {
-                    HStack(alignment: .top, spacing: 22) {
-                        monthGrid(months, lowest: lowest?.date, bigThreshold: bigThreshold)
-                        FinanceSidePanel(doc: doc, onHide: {
-                            withAnimation(.smooth(duration: 0.25)) { sidePanel = false }
-                        })
-                        .frame(width: 300)
-                    }
-                } else {
-                    monthGrid(months, lowest: lowest?.date, bigThreshold: bigThreshold)
-                    if !classic && isCompact {
-                        FinanceSidePanel(doc: doc)
-                    }
-                }
+                monthGrid(months, lowest: lowest?.date, bigThreshold: bigThreshold)
 
                 LazyVGrid(columns: grid(520), spacing: 22) {
                     if let primero = months.first {
@@ -271,19 +254,6 @@ struct FinancesView: View {
                     FinanceQuickLine().frame(maxWidth: 440)
                 }
                 Spacer()
-                if !classic && !sidePanel {
-                    Button { withAnimation(.smooth(duration: 0.25)) { sidePanel = true } } label: {
-                        Image(systemName: "sidebar.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Palette.textMuted)
-                            .frame(width: 34, height: 34)
-                            .background(Palette.fill(0.04), in: RoundedRectangle(cornerRadius: Radius.row))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressable)
-                    .help("Mostrar el panel del costado")
-                    .accessibilityLabel("Mostrar el panel del costado")
-                }
                 budgetButton
                 monthNavigator
             }
