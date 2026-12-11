@@ -66,19 +66,22 @@ struct DiaryView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { write() }
         }
         .background {
-            Button("") { write() }
-                .keyboardShortcut("n", modifiers: .command)
-                .opacity(0)
-            Button("") { withAnimation { diaryDay = HabitDay.current() } }
-                .keyboardShortcut("t", modifiers: .command)
-                .opacity(0)
-            // Con ⌥ además de ⌘: ⌘← y ⌘→ solos mueven el cursor al escribir.
-            Button("") { step(-1) }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-                .opacity(0)
-            Button("") { if !isToday { step(1) } }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                .opacity(0)
+            Group {
+                Button("") { write() }
+                    .keyboardShortcut("n", modifiers: .command)
+                    .opacity(0)
+                Button("") { withAnimation { diaryDay = HabitDay.current() } }
+                    .keyboardShortcut("t", modifiers: .command)
+                    .opacity(0)
+                // Con ⌥ además de ⌘: ⌘← y ⌘→ solos mueven el cursor al escribir.
+                Button("") { step(-1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                    .opacity(0)
+                Button("") { if !isToday { step(1) } }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                    .opacity(0)
+            }
+            .onlyInActiveSection()
         }
     }
 

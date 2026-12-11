@@ -345,3 +345,14 @@ private extension View {
         }
     }
 }
+
+/// Apaga atajos de teclado y botones cuando su sección no es la visible.
+/// Va sólo donde hace falta: apagar la sección entera en cada cambio costaba.
+private struct ActiveSectionOnly: ViewModifier {
+    @Environment(\.isActiveSection) private var isActive
+    func body(content: Content) -> some View { content.disabled(!isActive) }
+}
+
+extension View {
+    func onlyInActiveSection() -> some View { modifier(ActiveSectionOnly()) }
+}
