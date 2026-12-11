@@ -290,6 +290,31 @@ final class FinanceStore {
         commit()
     }
 
+    /// Pasa gastos anotados a gastos planificados del mismo día (como un
+    /// préstamo cargado como gasto): siguen restando del saldo, pero ya no
+    /// se comen el presupuesto variable. Un solo deshacer los devuelve.
+    func moveToFixed(_ ids: [String]) {
+        let antes = document
+        var real = document.realExpenses
+        var events = document.events
+        var movidos = 0
+        for id in ids {
+            guard let i = real.firstIndex(where: { $0.id == id }) else { continue }
+            let gasto = real.remove(at: i)
+            var event = FinancialEvent(id: gasto.id, date: gasto.date, type: .expense, amount: gasto.amount,
+                                       category: gasto.category, isRecurring: false, note: gasto.note)
+            event.account = gasto.account
+            events.append(event)
+            deletedExpenseIds.insert(gasto.id)
+            movidos += 1
+        }
+        guard movidos > 0 else { return }
+        document.realExpenses = real
+        document.events = events
+        commit()
+        registerUndo(movidos == 1 ? "Pasar a planificado" : "Pasar a planificados", restoring: antes)
+    }
+
     func delete(_ tx: DayTransaction) {
         let antes = document
         defer { registerUndo("Borrar movimiento", restoring: antes) }

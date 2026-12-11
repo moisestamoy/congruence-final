@@ -9,10 +9,21 @@ struct MonthTable: View {
     let onOpenDay: (String) -> Void
     /// `nil` quita el ajuste del día y vuelve el diario normal.
     let onSetDaily: (String, Double?) -> Void
+    /// Las mejoras de la planilla: hoy marcado, día desplegable, pagos
+    /// grandes, el saldo más bajo y las semanas. Apagado = la de antes.
+    var enhanced = false
+    /// El día con el saldo más bajo de lo que se ve.
+    var lowestDate: String? = nil
+    /// Desde cuánto una salida se nombra en la fila.
+    var bigThreshold: Double = .infinity
+    /// "Anotar en este día" desde el día desplegado.
+    var onAddOn: ((String) -> Void)? = nil
 
     @Environment(\.isCompact) private var isCompact
     /// El día cuyo saldo se está explicando.
     @State private var explaining: String?
+    /// El día desplegado debajo de su fila.
+    @State private var expanded: String?
 
     private var columns: [GridItem] {
         if isCompact {
@@ -97,10 +108,25 @@ struct MonthTable: View {
             // Sin pereza: son 31 filas. Con LazyVStack (y una grilla perezosa
             // por fila) cada cuadro del scroll volvía a armar filas y pasaba
             // de los 16 ms que tiene un cuadro: el scroll saltaba.
+            let grandes = enhanced ? bigOutflows() : [:]
             VStack(spacing: 0) {
                 ForEach(month.days) { day in
-                    row(day, todayKey: todayKey, pending: porCobrar.contains(day.date))
-                    Divider().overlay(Palette.fill(0.03))
+                    row(day, todayKey: todayKey, pending: porCobrar.contains(day.date),
+                        bigTag: grandes[day.date])
+                        .id(day.date)
+                    if enhanced && expanded == day.date {
+                        DayInlineDetail(date: day.date,
+                                        onAdd: { onAddOn?(day.date) ?? onOpenDay(day.date) },
+                                        onOpen: { onOpenDay(day.date) })
+                            .padding(.horizontal, sidePadding)
+                            .padding(.bottom, 8)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    if enhanced && Self.isSunday(day.date) && day.id != month.days.last?.id {
+                        Rectangle().fill(Palette.hairline).frame(height: 1)
+                    } else {
+                        Divider().overlay(Palette.fill(0.03))
+                    }
                 }
             }
         }
@@ -113,12 +139,47 @@ struct MonthTable: View {
         Text(text).microLabelStyle(color, size: 9).lineLimit(1).fixedSize()
     }
 
-    private func row(_ day: DayProjection, todayKey: String, pending: Bool) -> some View {
+    /// Las salidas grandes de cada día, ya con su nombre corto.
+    private func bigOutflows() -> [String: String] {
+        guard bigThreshold.isFinite else { return [:] }
+        let prep = FinanceEngine.prepared(doc)
+        var out: [String: String] = [:]
+        for day in month.days where day.fixedExpense + day.realExpense >= bigThreshold {
+            let fijos = prep.events(on: day.date)
+                .filter { $0.type == .expense && $0.amount >= bigThreshold }
+                .map { Self.shortTitle($0.note, $0.category) }
+            let reales = (prep.realListByDate[day.date] ?? [])
+                .filter { $0.amount >= bigThreshold }
+                .map { Self.shortTitle($0.note, $0.category) }
+            let todos = fijos + reales
+            if todos.count == 1 { out[day.date] = todos[0] }
+            else if todos.count > 1 { out[day.date] = "\(todos.count) pagos" }
+        }
+        return out
+    }
+
+    static func shortTitle(_ note: String?, _ category: String) -> String {
+        let base = (note?.isEmpty == false ? note! : category)
+            .components(separatedBy: " · ").first ?? ""
+        // Sin el emoji de la categoría: en la etiqueta sólo estorba.
+        let limpio = base.unicodeScalars.drop { !CharacterSet.letters.union(.decimalDigits).contains($0) }
+        let texto = String(String.UnicodeScalarView(limpio)).trimmingCharacters(in: .whitespaces)
+        return texto.count > 14 ? String(texto.prefix(13)) + "…" : texto
+    }
+
+    static func isSunday(_ key: String) -> Bool {
+        Calendar(identifier: .gregorian).component(.weekday, from: FinDate.date(key)) == 1
+    }
+
+    private func row(_ day: DayProjection, todayKey: String, pending: Bool,
+                     bigTag: String? = nil) -> some View {
         let isToday = day.date == todayKey
+        let isLowest = enhanced && day.date == lowestDate
         let date = FinDate.date(day.date)
         let out = day.fixedExpense + day.realExpense
         let numero = DateFormatter.es("dd").string(from: date)
         let nombre = DateFormatter.es("EEE").string(from: date).uppercased()
+        let abierto = expanded == day.date
         return TableColumns(columns: columns) {
             if isCompact {
                 VStack(alignment: .leading, spacing: 1) {
@@ -144,7 +205,7 @@ struct MonthTable: View {
             amountCell(day.income, color: FinPalette.income) { onOpenDay(day.date) }
                 .opacity(pending ? 0.45 : 1)
                 .help(day.income > 0 ? "Más tenue: todavía no lo marcaste como recibido" : "")
-            amountCell(out, color: FinPalette.expense) { onOpenDay(day.date) }
+            amountCell(out, color: FinPalette.expense, tag: isCompact ? nil : bigTag) { onOpenDay(day.date) }
 
             // El atajo a 0 es para decir "ese día no gasté": con un gasto
             // anotado ya no hace falta, y el diario de ese día no se descuenta
@@ -165,11 +226,18 @@ struct MonthTable: View {
                     .contentTransition(.numericText(value: day.balance))
                     .animation(.smooth(duration: 0.35)
                         .delay(Double(Int(day.date.suffix(2)) ?? 0) * 0.018), value: day.balance)
+                    .padding(.horizontal, isLowest ? 5 : 0)
+                    .background {
+                        if isLowest {
+                            Capsule().stroke(FinPalette.status(day.status).opacity(0.6), lineWidth: 1)
+                        }
+                    }
                     .frame(maxWidth: .infinity, minHeight: 22, alignment: .trailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
-            .help("Ver de dónde sale este saldo")
+            .help(isLowest ? "El saldo más bajo de lo que se ve. Toca para ver de dónde sale"
+                           : "Ver de dónde sale este saldo")
             .popover(isPresented: Binding(get: { explaining == day.date },
                                           set: { if !$0 { explaining = nil } }),
                      arrowEdge: .trailing) {
@@ -180,22 +248,57 @@ struct MonthTable: View {
             if isCompact {
                 Circle().fill(FinPalette.status(day.status)).frame(width: 7, height: 7)
                     .accessibilityLabel(day.status.label)
+            } else if isLowest {
+                StatusBadge(status: day.status, label: "Mínimo")
             } else {
                 StatusBadge(status: day.status)
             }
         }
         .padding(.horizontal, sidePadding)
         .padding(.vertical, 8)
-        .background(isToday ? FinPalette.daily.opacity(0.06) : .clear)
+        .background(isToday ? FinPalette.daily.opacity(enhanced ? 0.10 : 0.06)
+                    : (abierto ? Palette.fill(0.04) : .clear))
+        .overlay(alignment: .leading) {
+            if enhanced && isToday {
+                Rectangle().fill(FinPalette.daily).frame(width: 3)
+            }
+        }
+        // Tocar la fecha despliega el día debajo, sin abrir otra ventana.
+        .overlay(alignment: .leading) {
+            if enhanced {
+                Color.clear
+                    .frame(width: isCompact ? 34 + sidePadding : 94 + sidePadding)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.smooth(duration: 0.22)) { expanded = abierto ? nil : day.date }
+                    }
+                    .help(abierto ? "Cerrar el día" : "Ver lo anotado este día")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(abierto ? "Cerrar el día" : "Ver lo anotado este día")
+            }
+        }
     }
 
-    private func amountCell(_ value: Double, color: Color, action: @escaping () -> Void) -> some View {
+    private func amountCell(_ value: Double, color: Color, tag: String? = nil,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
                 if value > 0 {
-                    Text(Self.plain(value))
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
-                        .foregroundStyle(color)
+                    HStack(spacing: 6) {
+                        if let tag {
+                            Text(tag)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(color)
+                                .lineLimit(1)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(color.opacity(0.10), in: Capsule())
+                                .layoutPriority(-1)
+                        }
+                        Text(Self.plain(value))
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                            .foregroundStyle(color)
+                            .fixedSize()
+                    }
                 } else {
                     Text("+").font(.system(size: 10)).foregroundStyle(color.opacity(0.25))
                 }
@@ -376,12 +479,14 @@ private struct BalanceWhy: View {
 
 struct StatusBadge: View {
     let status: DayStatus
+    /// Otro texto con el color del estado ("Mínimo").
+    var label: String? = nil
 
     var body: some View {
         let color = FinPalette.status(status)
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 6, height: 6)
-            Text(status.label)
+            Text(label ?? status.label)
                 .font(.system(size: 9, weight: .bold))
                 .tracking(1.2)
                 .textCase(.uppercase)

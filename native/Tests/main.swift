@@ -720,6 +720,53 @@ do {
     check(st.habits.count == 3 && st.archivedHabits.count == 5, "archivar de una vez")
 }
 
+// MARK: Lo que viene
+seccion("Próximos días y pasar a planificado")
+do {
+    let hoy = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12))!
+    var doc = FinancesDocument.empty
+    var cfg = doc.config
+    cfg.raw["cycleStartYearMonth"] = .string("2026-12")
+    doc.config = cfg
+    doc.events = [FinancialEvent(id: "sueldo", date: "2026-12-15", type: .income, amount: 4000,
+                                 category: "💰 Salario", isRecurring: false),
+                  FinancialEvent(id: "luz", date: "2026-11-13", type: .expense, amount: 60,
+                                 category: "💡 Servicios", isRecurring: true, note: "Luz")]
+    doc.realExpenses = [DailyRealExpense(id: "z", date: "2026-12-16", amount: 902, category: "📦 Otros", note: "PRESTAMO Z"),
+                        DailyRealExpense(id: "b", date: "2026-12-16", amount: 920, category: "📦 Otros", note: "PRESTAMO BERNI"),
+                        DailyRealExpense(id: "cafe", date: "2026-12-10", amount: 3, category: "🍔 Comida"),
+                        DailyRealExpense(id: "lejos", date: "2026-12-30", amount: 50, category: "📦 Otros")]
+    let u = FinanceEngine.upcoming(doc: doc, days: 7, now: hoy)
+    check(u.map(\.title) == ["Luz", "💰 Salario", "PRESTAMO BERNI", "PRESTAMO Z"],
+          "fijo del 13, ingreso del 15, préstamos del 16, el más grande primero (salió \(u.map(\.title)))")
+    check(u.filter(\.isFutureExpense).map(\.id) == ["b", "z"], "los gastos con fecha futura se marcan")
+    check(u.first { $0.title == "💰 Salario" }?.isIncome == true, "el ingreso es ingreso")
+
+    let meses = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: doc, today: hoy)
+    let minimo = FinanceEngine.lowestDay(meses, today: "2026-12-11")
+    check(minimo != nil && minimo!.date >= "2026-12-11", "el mínimo es de hoy en adelante")
+    if let m = minimo, let mes = meses.first {
+        check(!mes.days.contains { $0.date >= "2026-12-11" && $0.balance < m.balance }, "y es el más bajo")
+    }
+
+    let dir = tmp.appendingPathComponent("fijos-\(UUID().uuidString)", isDirectory: true)
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try! JSONEncoder().encode(doc).write(to: dir.appendingPathComponent("finances.json"))
+    let fs = FinanceStore(directory: dir)
+    let saldoAntes = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: fs.document, today: hoy)[0].days.last!.balance
+    fs.moveToFixed(["b", "z", "noexiste"])
+    check(fs.document.realExpenses.map(\.id).sorted() == ["cafe", "lejos"], "los préstamos dejan de ser gastos anotados")
+    check(fs.document.events.contains { $0.id == "b" && !$0.isRecurring && $0.amount == 920 && $0.note == "PRESTAMO BERNI" },
+          "y quedan como planificados del mismo día")
+    check(fs.deletedExpenseIds.isSuperset(of: ["b", "z"]), "la nube sabe que ya no son gastos anotados")
+    let saldoDespues = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: fs.document, today: hoy)[0].days.last!.balance
+    // El 16 ya no tiene gasto anotado, así que vuelve a contar su diario:
+    // es lo único que cambia en el saldo.
+    let dia16 = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: fs.document, today: hoy)[0].days[15]
+    check(abs((saldoAntes - saldoDespues) - dia16.plannedExpense) < 0.01,
+          "el saldo solo cambia en el diario del 16 (\(saldoAntes) → \(saldoDespues))")
+}
+
 // MARK: Avisos de presupuesto
 seccion("Avisos de presupuesto")
 do {

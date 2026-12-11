@@ -23,6 +23,9 @@ struct FinancesView: View {
     @AppStorage(FinanceReminder.addNowKey) private var addNow = false
     /// El día para el que "Sí, anotar" abrió un gasto.
     @State private var addingOn: String?
+    /// "Diseño anterior" en Configuración: sin línea, franja ni panel.
+    @AppStorage(FinanceLayout.classicKey) private var classic = false
+    @AppStorage(FinanceLayout.sidePanelKey) private var sidePanel = true
 
     init() {
         let c = FinanceEngine.calendar.dateComponents([.year, .month], from: Date())
@@ -36,6 +39,10 @@ struct FinancesView: View {
         let months = FinanceEngine.months(from: viewYear, viewMonth, horizon: horizon, doc: doc)
         let viewed = months.first.map { FinanceEngine.stats(for: $0, doc: doc) } ?? .init()
 
+        let lowest = classic ? nil : FinanceEngine.lowestDay(months)
+        let bigThreshold = max(200, doc.config.monthlyFixedBudget * 0.25)
+
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header(alerts: FinanceAlerts.scan(months))
@@ -45,16 +52,23 @@ struct FinancesView: View {
                             onSetBalance: { store.setCurrentBalance($0) },
                             onOpenGoals: { showingGoals = true },
                             onEditAccounts: { editingAccounts = true })
+                if !classic {
+                    FinanceSummaryStrip(lowest: lowest, doc: doc)
+                }
                 controlBar
 
-                LazyVGrid(columns: grid(560), spacing: 22) {
-                    ForEach(months) { month in
-                        MonthTable(month: month, doc: doc,
-                                   onOpenDay: { dayDetails = $0 },
-                                   onSetDaily: { dia, valor in
-                                       if let valor { store.setDailyBudget(valor, on: dia) }
-                                       else { store.clearDailyBudget(on: dia) }
-                                   })
+                if !classic && sidePanel && !isCompact {
+                    HStack(alignment: .top, spacing: 22) {
+                        monthGrid(months, lowest: lowest?.date, bigThreshold: bigThreshold)
+                        FinanceSidePanel(doc: doc, onHide: {
+                            withAnimation(.smooth(duration: 0.25)) { sidePanel = false }
+                        })
+                        .frame(width: 300)
+                    }
+                } else {
+                    monthGrid(months, lowest: lowest?.date, bigThreshold: bigThreshold)
+                    if !classic && isCompact {
+                        FinanceSidePanel(doc: doc)
                     }
                 }
 
@@ -75,6 +89,14 @@ struct FinancesView: View {
             .padding(isCompact ? 16 : 28)
             .frame(maxWidth: 1800)
             .frame(maxWidth: .infinity)
+        }
+        // En el teléfono, la planilla abre en el día de hoy.
+        .onAppear {
+            guard !classic, isCompact else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                proxy.scrollTo(FinDate.todayKey(), anchor: .center)
+            }
+        }
         }
         .sheet(item: Binding(get: { dayDetails.map(DayKey.init) },
                              set: { dayDetails = $0?.id })) { key in
@@ -119,6 +141,23 @@ struct FinancesView: View {
             if let inicio = FinanceEngine.pendingStart(doc: doc) {
                 viewYear = inicio.year
                 viewMonth = inicio.month
+            }
+        }
+    }
+
+    private func monthGrid(_ months: [MonthProjection], lowest: String?, bigThreshold: Double) -> some View {
+        LazyVGrid(columns: grid(560), spacing: 22) {
+            ForEach(months) { month in
+                MonthTable(month: month, doc: doc,
+                           onOpenDay: { dayDetails = $0 },
+                           onSetDaily: { dia, valor in
+                               if let valor { store.setDailyBudget(valor, on: dia) }
+                               else { store.clearDailyBudget(on: dia) }
+                           },
+                           enhanced: !classic,
+                           lowestDate: lowest,
+                           bigThreshold: bigThreshold,
+                           onAddOn: { addingOn = $0 })
             }
         }
     }
@@ -215,6 +254,7 @@ struct FinancesView: View {
     private var controlBar: some View {
         if isCompact {
             VStack(spacing: 10) {
+                if !classic { FinanceQuickLine() }
                 HStack(spacing: 10) {
                     restartButton
                     horizonPicker
@@ -227,7 +267,23 @@ struct FinancesView: View {
             HStack(spacing: 10) {
                 restartButton
                 horizonPicker
+                if !classic {
+                    FinanceQuickLine().frame(maxWidth: 440)
+                }
                 Spacer()
+                if !classic && !sidePanel {
+                    Button { withAnimation(.smooth(duration: 0.25)) { sidePanel = true } } label: {
+                        Image(systemName: "sidebar.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.textMuted)
+                            .frame(width: 34, height: 34)
+                            .background(Palette.fill(0.04), in: RoundedRectangle(cornerRadius: Radius.row))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .help("Mostrar el panel del costado")
+                    .accessibilityLabel("Mostrar el panel del costado")
+                }
                 budgetButton
                 monthNavigator
             }

@@ -457,6 +457,55 @@ enum FinanceEngine {
     }
 }
 
+// MARK: - Lo que viene
+
+extension FinanceEngine {
+    /// Un movimiento de los próximos días, venga de un fijo, un ingreso o un
+    /// gasto anotado con fecha futura.
+    struct Upcoming: Identifiable, Equatable {
+        let id: String
+        let date: String
+        let title: String
+        let amount: Double
+        let isIncome: Bool
+        /// Un gasto anotado con fecha futura: casi siempre un pago planificado
+        /// que se cargó como gasto del día.
+        let isFutureExpense: Bool
+    }
+
+    /// De mañana a `days` días: fijos e ingresos de cada día, y gastos
+    /// anotados con fecha futura. Por fecha y, en un mismo día, el más grande primero.
+    static func upcoming(doc: FinancesDocument, days: Int, now: Date = Date()) -> [Upcoming] {
+        let cal = calendar
+        let hoy = FinDate.todayKey(now)
+        guard let fin = cal.date(byAdding: .day, value: days, to: now) else { return [] }
+        let hasta = FinDate.todayKey(fin)
+        let prep = prepared(doc)
+        var salida: [Upcoming] = []
+        var d = cal.date(byAdding: .day, value: 1, to: now)!
+        while FinDate.todayKey(d) <= hasta {
+            let k = FinDate.todayKey(d)
+            for e in prep.events(on: k) {
+                let nombre = (e.note?.isEmpty == false ? e.note! : e.category)
+                salida.append(Upcoming(id: e.id + "|" + k, date: k, title: nombre, amount: e.amount,
+                                       isIncome: e.type == .income, isFutureExpense: false))
+            }
+            d = cal.date(byAdding: .day, value: 1, to: d)!
+        }
+        for g in doc.realExpenses where g.date > hoy && g.date <= hasta {
+            let nombre = (g.note?.isEmpty == false ? g.note! : g.category)
+            salida.append(Upcoming(id: g.id, date: g.date, title: nombre, amount: g.amount,
+                                   isIncome: false, isFutureExpense: true))
+        }
+        return salida.sorted { ($0.date, -$0.amount) < ($1.date, -$1.amount) }
+    }
+
+    /// El día con el saldo más bajo de hoy en adelante, entre los meses dados.
+    static func lowestDay(_ months: [MonthProjection], today: String = FinDate.todayKey()) -> DayProjection? {
+        months.filter { !$0.beforeStart }.flatMap(\.days).filter { $0.date >= today }.min { $0.balance < $1.balance }
+    }
+}
+
 // MARK: - Avisos de presupuesto
 
 /// Cuándo cruzaste el 80 % o el 100 % del presupuesto variable del mes o del
