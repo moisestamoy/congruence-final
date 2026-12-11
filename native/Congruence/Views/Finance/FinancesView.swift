@@ -23,8 +23,6 @@ struct FinancesView: View {
     @AppStorage(FinanceReminder.addNowKey) private var addNow = false
     /// El día para el que "Sí, anotar" abrió un gasto.
     @State private var addingOn: String?
-    /// "Diseño anterior" en Configuración: sin línea, franja ni panel.
-    @AppStorage(FinanceLayout.classicKey) private var classic = false
 
     init() {
         let c = FinanceEngine.calendar.dateComponents([.year, .month], from: Date())
@@ -38,10 +36,6 @@ struct FinancesView: View {
         let months = FinanceEngine.months(from: viewYear, viewMonth, horizon: horizon, doc: doc)
         let viewed = months.first.map { FinanceEngine.stats(for: $0, doc: doc) } ?? .init()
 
-        let lowest = classic ? nil : FinanceEngine.lowestDay(months)
-        let bigThreshold = max(200, doc.config.monthlyFixedBudget * 0.25)
-
-        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header(alerts: FinanceAlerts.scan(months))
@@ -53,7 +47,16 @@ struct FinancesView: View {
                             onEditAccounts: { editingAccounts = true })
                 controlBar
 
-                monthGrid(months, lowest: lowest?.date, bigThreshold: bigThreshold)
+                LazyVGrid(columns: grid(560), spacing: 22) {
+                    ForEach(months) { month in
+                        MonthTable(month: month, doc: doc,
+                                   onOpenDay: { dayDetails = $0 },
+                                   onSetDaily: { dia, valor in
+                                       if let valor { store.setDailyBudget(valor, on: dia) }
+                                       else { store.clearDailyBudget(on: dia) }
+                                   })
+                    }
+                }
 
                 LazyVGrid(columns: grid(520), spacing: 22) {
                     if let primero = months.first {
@@ -72,14 +75,6 @@ struct FinancesView: View {
             .padding(isCompact ? 16 : 28)
             .frame(maxWidth: 1800)
             .frame(maxWidth: .infinity)
-        }
-        // En el teléfono, la planilla abre en el día de hoy.
-        .onAppear {
-            guard !classic, isCompact else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                proxy.scrollTo(FinDate.todayKey(), anchor: .center)
-            }
-        }
         }
         .sheet(item: Binding(get: { dayDetails.map(DayKey.init) },
                              set: { dayDetails = $0?.id })) { key in
@@ -124,23 +119,6 @@ struct FinancesView: View {
             if let inicio = FinanceEngine.pendingStart(doc: doc) {
                 viewYear = inicio.year
                 viewMonth = inicio.month
-            }
-        }
-    }
-
-    private func monthGrid(_ months: [MonthProjection], lowest: String?, bigThreshold: Double) -> some View {
-        LazyVGrid(columns: grid(560), spacing: 22) {
-            ForEach(months) { month in
-                MonthTable(month: month, doc: doc,
-                           onOpenDay: { dayDetails = $0 },
-                           onSetDaily: { dia, valor in
-                               if let valor { store.setDailyBudget(valor, on: dia) }
-                               else { store.clearDailyBudget(on: dia) }
-                           },
-                           enhanced: !classic,
-                           lowestDate: lowest,
-                           bigThreshold: bigThreshold,
-                           onAddOn: { addingOn = $0 })
             }
         }
     }
@@ -237,7 +215,6 @@ struct FinancesView: View {
     private var controlBar: some View {
         if isCompact {
             VStack(spacing: 10) {
-                if !classic { FinanceQuickLine() }
                 HStack(spacing: 10) {
                     restartButton
                     horizonPicker
@@ -250,9 +227,6 @@ struct FinancesView: View {
             HStack(spacing: 10) {
                 restartButton
                 horizonPicker
-                if !classic {
-                    FinanceQuickLine().frame(maxWidth: 440)
-                }
                 Spacer()
                 budgetButton
                 monthNavigator

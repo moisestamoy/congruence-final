@@ -27,7 +27,6 @@ struct SettingsView: View {
     @AppStorage(HabitReminder.enabledKey) private var habitReminderOn = false
     @AppStorage(FinanceReminder.enabledKey) private var financeReminderOn = false
     @AppStorage(FinanceReminder.budgetKey) private var budgetAlertsOn = true
-    @AppStorage(FinanceLayout.classicKey) private var financeClassic = false
     @State private var confirmingSignOut = false
     @State private var deletingHabit: Habit?
     @State private var backups: [DataVault.Backup] = []
@@ -70,17 +69,6 @@ struct SettingsView: View {
                     row("Sonidos", detail: "Al guardar una nota o anotar un movimiento.") {
                         Toggle("", isOn: Binding(get: { tasks.document.soundEnabled },
                                                  set: { _ in tasks.toggleSound() }))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .tint(Palette.accent)
-                    }
-                }
-
-                section("Finanzas") {
-                    row("Diseño anterior", detail: financeClassic
-                        ? "Finanzas se ve como antes: sólo la planilla y sus tarjetas."
-                        : "Apágalo para la línea de anotar y la planilla con el día de hoy marcado y desplegable.") {
-                        Toggle("", isOn: $financeClassic)
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(Palette.accent)
