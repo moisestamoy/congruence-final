@@ -720,6 +720,35 @@ do {
     check(st.habits.count == 3 && st.archivedHabits.count == 5, "archivar de una vez")
 }
 
+// MARK: Lo seguro y lo que viene
+seccion("Lo seguro y lo que viene")
+do {
+    var doc = FinancesDocument.empty
+    var cfg = doc.config
+    cfg.raw["cycleStartYearMonth"] = .string("2026-12")
+    cfg.raw["monthlyFixedBudget"] = .number(1550)
+    cfg.initialBalance = 2000
+    doc.config = cfg
+    doc.events = [FinancialEvent(id: "com", date: "2026-12-15", type: .income, amount: 4000,
+                                 category: "Comisiones", isRecurring: false)]
+    doc.realExpenses = [DailyRealExpense(date: "2026-12-02", amount: 100, category: "🍔 Comida"),
+                        DailyRealExpense(date: "2026-12-16", amount: 1822, category: "📦 Otros")]
+    let hoy = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12))!
+    let o = FinanceEngine.outlook(doc: doc, now: hoy)
+    check(o?.shortDate == "2026-12-16", "sin la comisión, el 16 no alcanza (salió \(String(describing: o?.shortDate)))")
+    check(abs((o?.shortBy ?? 0) - 622) < 0.01, "faltan 622 ese día (salió \(o?.shortBy ?? 0))")
+    check(abs((o?.endBalance ?? 0) - (o?.safeEndBalance ?? 0) - 4000) < 0.01, "con y sin cobrar difieren en la comisión")
+    var cobrado = doc
+    cobrado.config.receivedIncome = ["com|2026-12"]
+    check(FinanceEngine.outlook(doc: cobrado, now: hoy)?.shortDate == nil, "cobrada, llegas a fin de mes")
+    let p = FinanceEngine.dailyPace(doc: doc, now: hoy)
+    check(abs((p?.perDay ?? 0) - 50) < 0.01 && p?.daysAhead == 20, "por día: lo que queda entre los 20 días que vienen")
+    check(abs((p?.average ?? 0) - 100.0 / 11) < 0.01, "a cuánto vas: lo anotado entre los días que van")
+    let v = FinanceEngine.coming(doc: doc, now: hoy)
+    check(v.map(\.amount) == [4000, 1822], "lo que viene: la comisión y el gasto del 16 (salió \(v.map(\.amount)))")
+    check(v.first?.pending == true && v.first?.isIncome == true, "la comisión, por cobrar")
+}
+
 // MARK: Avisos de presupuesto
 seccion("Avisos de presupuesto")
 do {

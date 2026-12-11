@@ -34,17 +34,16 @@ struct FinancesView: View {
 
     var body: some View {
         let months = FinanceEngine.months(from: viewYear, viewMonth, horizon: horizon, doc: doc)
-        let viewed = months.first.map { FinanceEngine.stats(for: $0, doc: doc) } ?? .init()
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header(alerts: FinanceAlerts.scan(months))
                 MonthStartBanner(onStart: { startingMonth = true })
                 DayCloseBanner(onAddExpense: { addingOn = $0 })
-                MetricCards(doc: doc, stats: viewed,
-                            onSetBalance: { store.setCurrentBalance($0) },
-                            onOpenGoals: { showingGoals = true },
-                            onEditAccounts: { editingAccounts = true })
+                FinanceFigures(doc: doc,
+                               onSetBalance: { store.setCurrentBalance($0) },
+                               onEditAccounts: { editingAccounts = true })
+                    .padding(.vertical, 4)
                 controlBar
 
                 LazyVGrid(columns: grid(560), spacing: 22) {
@@ -58,18 +57,22 @@ struct FinancesView: View {
                     }
                 }
 
-                LazyVGrid(columns: grid(520), spacing: 22) {
-                    if let primero = months.first {
-                        PayablesCard(month: primero, doc: doc)
-                        CashFlowCard(month: primero, doc: doc)
+                if let primero = months.first {
+                    if isCompact {
+                        VStack(alignment: .leading, spacing: 40) {
+                            FinanceSpending(month: primero, doc: doc)
+                            FinanceComing(doc: doc)
+                        }
+                        .padding(.top, 12)
+                    } else {
+                        HStack(alignment: .top, spacing: 56) {
+                            FinanceSpending(month: primero, doc: doc)
+                                .frame(maxWidth: .infinity)
+                            FinanceComing(doc: doc)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .padding(.top, 12)
                     }
-                    AnnualCard(doc: doc)
-                }
-
-                LazyVGrid(columns: grid(520), spacing: 22) {
-                    CategoryBreakdown(stats: viewed, doc: doc,
-                                      title: FinDate.monthTitle(viewYear, viewMonth))
-                    CategoryBudgetsPanel(stats: viewed, doc: doc)
                 }
             }
             .padding(isCompact ? 16 : 28)
@@ -146,6 +149,17 @@ struct FinancesView: View {
                 }
             }
             Spacer()
+            Button { showingGoals = true } label: {
+                Image(systemName: "trophy")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.textMuted)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: Radius.row).fill(Palette.fill(0.04)))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.row).stroke(Palette.hairlineFaint, lineWidth: 1))
+            }
+            .buttonStyle(.pressable)
+            .help("Metas de ahorro")
+            .accessibilityLabel("Metas de ahorro")
             alertsButton(alerts)
             Button { newTransaction = true } label: {
                 HStack(spacing: 6) {
