@@ -19,6 +19,8 @@ struct FinancesView: View {
     @State private var bellBounce = 0
     @State private var startingMonth = false
     @State private var editingAccounts = false
+    /// Lo deja la notificación de la noche al tocar "Anotar".
+    @AppStorage(FinanceReminder.addNowKey) private var addNow = false
     /// El día para el que "Sí, anotar" abrió un gasto.
     @State private var addingOn: String?
 
@@ -84,6 +86,11 @@ struct FinancesView: View {
         }
         // El + de la barra del teléfono, en Finanzas, anota un movimiento.
         .onChange(of: phonePlus.tick) { newTransaction = true }
+        .onChange(of: addNow, initial: true) {
+            guard addNow else { return }
+            addNow = false
+            newTransaction = true
+        }
         .sheet(isPresented: $newTransaction) {
             TransactionSheet(mode: .new(date: FinDate.todayKey(), type: .expense, askDate: true))
         }

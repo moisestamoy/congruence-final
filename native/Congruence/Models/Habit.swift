@@ -295,3 +295,66 @@ enum HabitDay {
         Calendar.current.date(byAdding: .day, value: days, to: date)!
     }
 }
+
+// MARK: - Modo foco
+
+/// Pocos hábitos que se cumplen valen más que muchos que no. Mira los
+/// últimos 30 días y propone archivar los que casi nunca salen, dejando
+/// siempre al menos tres. Archivar no borra nada: se restauran desde
+/// Configuración tal como estaban.
+enum FocusMode {
+    struct Suggestion: Identifiable, Equatable {
+        let habit: Habit
+        /// De 0 a 1: lo cumplido frente a lo que pedía.
+        let rate: Double
+        var id: String { habit.id }
+    }
+
+    static let window = 30
+    /// Por debajo de esto, el hábito casi no está pasando.
+    static let threshold = 0.2
+    /// Menos de esto es muy nuevo para juzgarlo.
+    static let minimumAge = 14
+    static let keep = 3
+
+    /// Lo cumplido entre lo pedido en los últimos 30 días, sin contar hoy (que
+    /// todavía no termina) ni los días en pausa. `nil` si es muy nuevo.
+    static func rate(_ h: Habit, today: Date) -> Double? {
+        let ayer = HabitDay.adding(-1, to: today)
+        let desde = HabitDay.adding(-window, to: today)
+        let inicio = h.since ?? h.logs.keys.min()
+        guard let inicio else { return nil }
+        let edad = Calendar.current.dateComponents([.day], from: HabitDay.formatter.date(from: inicio) ?? today,
+                                                   to: today).day ?? 0
+        guard edad >= minimumAge else { return nil }
+        var dias = 0, hechos = 0
+        var d = desde
+        while d <= ayer {
+            let k = HabitDay.key(d)
+            if k >= inicio {
+                let log = h.log(on: k)
+                if log?.isPaused != true {
+                    dias += 1
+                    if log?.completed == true { hechos += 1 }
+                }
+            }
+            d = HabitDay.adding(1, to: d)
+        }
+        guard dias > 0 else { return nil }
+        let pedido = h.weeklyTarget.map { Double(dias) * Double($0) / 7 } ?? Double(dias)
+        return min(1, Double(hechos) / max(1, pedido))
+    }
+
+    /// Los que conviene archivar, el más flojo primero. Los esenciales del
+    /// día de mínimos no se tocan: ya dijiste que son lo básico.
+    static func suggestions(_ habits: [Habit], today: Date) -> [Suggestion] {
+        let activos = habits.filter { !$0.isArchived }
+        guard activos.count > keep else { return [] }
+        let flojos = activos
+            .filter { !$0.isEssential }
+            .compactMap { h in rate(h, today: today).map { Suggestion(habit: h, rate: $0) } }
+            .filter { $0.rate < threshold }
+            .sorted { $0.rate < $1.rate }
+        return Array(flojos.prefix(activos.count - keep))
+    }
+}

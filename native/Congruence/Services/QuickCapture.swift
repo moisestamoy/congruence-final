@@ -91,8 +91,18 @@ final class QuickCapture {
         if let panel, panel.isVisible { close() } else { show() }
     }
 
+    /// Entiende el gasto con tus bancos y las categorías que ya usaste. Se
+    /// arma una vez al abrir el panel, no letra por letra.
+    private var parser: (String) -> QuickExpense.Parsed? = { QuickExpense.parse($0) }
+
     private func show() {
+        if let doc = finances?.document {
+            let cuentas = doc.config.accounts
+            let aprendido = QuickExpense.learnedCategories(doc.realExpenses)
+            parser = { QuickExpense.parse($0, accounts: cuentas, learned: aprendido) }
+        }
         let vista = QuickCaptureView(symbol: Money.symbol(for: finances?.document.config.currency),
+                                     parse: parser,
                                      onSave: { [weak self] texto, comoNota in
                                          self?.save(texto, asNote: comoNota)
                                      },
@@ -134,12 +144,12 @@ final class QuickCapture {
         let limpio = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !limpio.isEmpty, let store else { close(); return }
         // Un monto con pocas palabras es un gasto de hoy, salvo que pidas nota.
-        if !asNote, let gasto = QuickExpense.parse(limpio), let finances {
-            // Sale del banco que usaste la última vez, si separas por bancos:
-            // aquí no hay dónde elegirlo, y sin banco el saldo de ninguno se movería.
+        if !asNote, let gasto = parser(limpio), let finances {
+            // Sale del banco que nombraste o, si no nombraste ninguno, del que
+            // usaste la última vez: sin banco el saldo de ninguno se movería.
             let ultimo = UserDefaults.standard.string(forKey: "fin.lastAccount")
-            let banco = finances.document.config.accounts.first { $0.id == ultimo }?.id
-            finances.add(date: FinDate.todayKey(), type: .expense, amount: gasto.amount,
+            let banco = gasto.account ?? finances.document.config.accounts.first { $0.id == ultimo }?.id
+            finances.add(date: gasto.date ?? FinDate.todayKey(), type: .expense, amount: gasto.amount,
                          category: gasto.category, isRecurring: false, note: gasto.what, account: banco)
             SoundEffects.shared.play(.pop, enabled: store.document.soundEnabled)
             flyAway()
@@ -187,10 +197,19 @@ final class QuickCapture {
 
 private struct QuickCaptureView: View {
     let symbol: String
+    let parse: (String) -> QuickExpense.Parsed?
     let onSave: (String, Bool) -> Void
     let onCancel: () -> Void
 
-    private var expense: QuickExpense.Parsed? { QuickExpense.parse(text) }
+    private var expense: QuickExpense.Parsed? { parse(text) }
+
+    /// "de hoy", "de ayer" o "del 3 de diciembre".
+    private func when(_ dia: String?) -> String {
+        guard let dia else { return "de hoy" }
+        let ayer = HabitDay.key(Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
+        if dia == ayer { return "de ayer" }
+        return "del " + DateFormatter.es("d 'de' MMMM").string(from: FinDate.date(dia))
+    }
 
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -222,7 +241,7 @@ private struct QuickCaptureView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "dollarsign.circle.fill")
                         .foregroundStyle(Palette.positive)
-                    Text("Gasto de hoy: \(QuickExpense.format(gasto.amount, symbol: symbol)) · \(gasto.category)")
+                    Text("Gasto \(when(gasto.date)): \(QuickExpense.format(gasto.amount, symbol: symbol)) · \(gasto.category)")
                         .foregroundStyle(Palette.text)
                     Text("· ⌘Enter lo guarda como nota")
                         .foregroundStyle(Palette.textFaint)
@@ -231,7 +250,7 @@ private struct QuickCaptureView: View {
                 .padding(.leading, 26)
                 .transition(.opacity)
             } else {
-                Text("Enter lo guarda en el diario · \"12 café\" anota un gasto · Esc cierra")
+                Text("Enter lo guarda en el diario · \"café 12 ayer\" anota un gasto · Esc cierra")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textFaint)
                     .padding(.leading, 26)

@@ -44,11 +44,20 @@ struct CongruenceApp: App {
             MainActor.assumeIsolated {
                 HabitReminder.reschedule(habits: store)
                 if let whoop { BodyReminder.refresh(whoop: whoop, habits: store) }
+                if let finances = NotificationRouter.shared.finances {
+                    FinanceReminder.reschedule(finances: finances)
+                }
             }
         }
         store.onMarksChange = { [weak store] in
             if let store { HabitReminder.rescheduleSoon(habits: store) }
         }
+        // Anotar, cerrar el día o bajar un gasto del Atajo: el aviso de la
+        // noche se corre y el presupuesto se vuelve a mirar.
+        finances.onDocumentChange = { [weak finances] in
+            if let finances { FinanceReminder.rescheduleSoon(finances: finances) }
+        }
+        MainActor.assumeIsolated { FinanceReminder.bootstrap(finances: finances) }
         _store = State(initialValue: store)
         _finances = State(initialValue: finances)
         _tasks = State(initialValue: tasks)
