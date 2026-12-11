@@ -182,3 +182,8 @@ Congruence Frontend (useFinanceStore)
   sin nada se toma como la moneda del país donde está tu dispositivo (la zona horaria que sube la app, o
   `"tz"` si la mandas). Se convierte al cambio del día y el monto original queda en la nota
   (`Club House · ARS 69.833,33`). Si no se consigue el cambio, responde 502 y no anota nada.
+- **Sin duplicados**: manda `"id"` (uno por pago, lo arma el atajo con la fecha y hora). Si ese id ya está
+  guardado, no se anota otra vez y responde `"duplicate": true`. Así el atajo puede reintentar tranquilo.
+- **Pendientes**: el atajo guarda cada gasto en un archivo antes de enviarlo y lo manda en `"pending"`
+  (una línea JSON por gasto). Los que no estaban se anotan; los repetidos se ignoran por su id.
+  Con `"success": true` el atajo puede vaciar el archivo.

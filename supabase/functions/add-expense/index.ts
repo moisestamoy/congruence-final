@@ -160,68 +160,108 @@ Deno.serve(async (req: Request) => {
     }
     if (!ok) return json(401, { error: 'Unauthorized' })
 
-    // ── Lo que mandó ────────────────────────────────────────────────────────
-    const amount = parseAmount(body.amount)
-    const date = parseDate(body.date, typeof body.tz === 'string' ? body.tz : 'Europe/Madrid')
-    const category = typeof body.category === 'string' && body.category.trim() ? body.category.trim() : '📦 Otros'
-    const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined
-
-    const errors: string[] = []
-    if (isNaN(amount) || amount <= 0 || amount > 1_000_000_000) errors.push('amount must be a positive number')
-    if (!date) errors.push('date must be YYYY-MM-DD')
-    if (errors.length) return json(400, { error: 'Validation failed', details: errors })
-
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const { data: row, error: readError } = await supabase
       .from('user_data').select('finances_data,tz').eq('id', userId).single()
     if (readError && readError.code !== 'PGRST116') return json(500, { error: 'Database error', details: readError.message })
 
     const finances = row?.finances_data ?? {}
-
-    // ── A la moneda de la app ───────────────────────────────────────────────
     const base = typeof finances.config?.currency === 'string' && finances.config.currency.length === 3
       ? finances.config.currency.toUpperCase() : 'EUR'
-    const currency = detectCurrency(body.amount, body.currency, body.tz ?? row?.tz, base)
-    let converted = amount
-    let original: string | undefined
-    if (currency !== base) {
-      const r = await rate(currency, base)
-      // Sin cambio no se anota: un monto en otra moneda descuadra todo el mes.
-      if (!r) return json(502, { error: `No pude convertir de ${currency} a ${base}; no se anotó nada` })
-      converted = amount / r
-      original = money(amount, currency)
+    const existing: any[] = finances.realExpenses ?? []
+    const known = new Set(existing.map(e => e?.id).filter(Boolean))
+
+    /**
+     * Un gasto de lo que mandó el atajo. Con `id` (uno por pago, lo arma el
+     * atajo) un reintento no lo duplica: si ese id ya está, no se anota otra vez.
+     */
+    async function build(b: any): Promise<{ expense?: any; duplicate?: boolean; error?: string; original?: string }> {
+      const id = typeof b.id === 'string' && /^[\w.:-]{6,80}$/.test(b.id.trim()) ? `sc-${b.id.trim()}` : undefined
+      if (id && known.has(id)) return { duplicate: true, expense: existing.find(e => e?.id === id) }
+
+      const amount = parseAmount(b.amount)
+      const date = parseDate(b.date, typeof b.tz === 'string' ? b.tz : 'Europe/Madrid')
+      const category = typeof b.category === 'string' && b.category.trim() ? b.category.trim() : '📦 Otros'
+      const note = typeof b.note === 'string' && b.note.trim() ? b.note.trim() : undefined
+      if (isNaN(amount) || amount <= 0 || amount > 1_000_000_000) return { error: 'amount must be a positive number' }
+      if (!date) return { error: 'date must be YYYY-MM-DD' }
+
+      const currency = detectCurrency(b.amount, b.currency, b.tz ?? row?.tz, base)
+      let converted = amount
+      let original: string | undefined
+      if (currency !== base) {
+        const r = await rate(currency, base)
+        // Sin cambio no se anota: un monto en otra moneda descuadra todo el mes.
+        if (!r) return { error: `No pude convertir de ${currency} a ${base}` }
+        converted = amount / r
+        original = money(amount, currency)
+      }
+      if (converted > 1_000_000) return { error: 'amount too large' }
+      const noteFull = [note, original].filter(Boolean).join(' · ') || undefined
+      const account = matchAccount(finances.config?.accounts, b.account ?? b.card ?? b.bank)
+      const expense = {
+        id: id ?? crypto.randomUUID(),
+        date,
+        amount: Math.round(converted * 100) / 100,
+        category,
+        ...(noteFull ? { note: noteFull } : {}),
+        ...(account ? { account } : {}),
+      }
+      if (id) known.add(id)
+      return { expense, original }
     }
-    if (converted > 1_000_000) return json(400, { error: 'Validation failed', details: ['amount too large'] })
-    const noteFull = [note, original].filter(Boolean).join(' · ') || undefined
+
+    // Gastos que quedaron sin enviar en un intento anterior: una línea JSON cada uno.
+    const pending: any[] = []
+    if (typeof body.pending === 'string') {
+      for (const line of body.pending.split(/\r?\n/)) {
+        const t = line.trim()
+        if (!t) continue
+        try { const p = JSON.parse(t); if (p && typeof p === 'object') pending.push(p) } catch (_) { /* línea rota */ }
+      }
+    }
+
+    const hasCurrent = body.amount != null && body.amount !== ''
+    const current = hasCurrent ? await build(body) : undefined
+    if (current?.error && !pending.length) {
+      return json(current.error.startsWith('No pude') ? 502 : 400, { error: 'Validation failed', details: [current.error] })
+    }
 
     // Para probar el atajo sin anotar nada.
     if (body.dryRun === true) {
-      return json(200, { success: true, dryRun: true, amount: Math.round(converted * 100) / 100, currency: base,
-        ...(original ? { original } : {}), date, category })
-    }
-    const account = matchAccount(finances.config?.accounts, body.account ?? body.card ?? body.bank)
-
-    const expense = {
-      id: crypto.randomUUID(),
-      date,
-      amount: Math.round(converted * 100) / 100,
-      category,
-      ...(noteFull ? { note: noteFull } : {}),
-      ...(account ? { account } : {}),
+      const e = current?.expense
+      return json(200, { success: true, dryRun: true, amount: e?.amount, currency: base,
+        ...(current?.original ? { original: current.original } : {}), date: e?.date, category: e?.category })
     }
 
-    const { error: writeError } = await supabase.from('user_data').upsert({
-      id: userId,
-      finances_data: { ...finances, realExpenses: [...(finances.realExpenses ?? []), expense] },
-      updated_at: new Date().toISOString(),
-    })
-    if (writeError) return json(500, { error: 'Database error', details: writeError.message })
+    const fromPending = []
+    for (const p of pending) fromPending.push(await build(p))
+    const toAdd = [current, ...fromPending].filter(r => r?.expense && !r.duplicate).map(r => r!.expense)
 
-    const bank = account ? finances.config.accounts.find((a: any) => a.id === account)?.name : undefined
+    if (toAdd.length) {
+      const { error: writeError } = await supabase.from('user_data').upsert({
+        id: userId,
+        finances_data: { ...finances, realExpenses: [...existing, ...toAdd] },
+        updated_at: new Date().toISOString(),
+      })
+      if (writeError) return json(500, { error: 'Database error', details: writeError.message })
+    }
+
+    const recovered = fromPending.filter(r => r.expense && !r.duplicate).length
+    const failed = fromPending.filter(r => r.error).length
+    const e = current?.expense
+    const bank = e?.account ? finances.config?.accounts?.find((a: any) => a.id === e.account)?.name : undefined
+    const parts: string[] = []
+    if (e) parts.push(`${current!.duplicate ? 'Ya estaba: ' : ''}${e.amount} ${base} en ${e.category}${current!.original ? ` (${current!.original})` : ''}${bank ? ` · ${bank}` : ''}`)
+    if (current?.error) parts.push(`El de ahora no se anotó: ${current.error}`)
+    if (recovered) parts.push(`+${recovered} pendiente${recovered > 1 ? 's' : ''} recuperado${recovered > 1 ? 's' : ''}`)
+    if (failed) parts.push(`${failed} pendiente${failed > 1 ? 's' : ''} con error`)
     return json(200, {
-      success: true,
-      expense,
-      message: `${expense.amount} ${base} guardado en ${category}${original ? ` (${original})` : ''}${bank ? ` · ${bank}` : ''}`,
+      success: !current?.error,
+      ...(e ? { expense: e } : {}),
+      ...(current?.duplicate ? { duplicate: true } : {}),
+      recovered,
+      message: `✅ ${parts.join(' · ') || 'Nada que anotar'}`.replace(/^✅ El de ahora/, '❌ El de ahora'),
     })
   } catch (err) {
     return json(500, { error: 'Internal error', details: String(err) })
