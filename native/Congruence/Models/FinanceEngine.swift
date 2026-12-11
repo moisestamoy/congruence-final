@@ -457,6 +457,79 @@ enum FinanceEngine {
     }
 }
 
+// MARK: - Avisos de presupuesto
+
+/// Cuándo cruzaste el 80 % o el 100 % del presupuesto variable del mes o del
+/// límite de una categoría. Se mira lo gastado hasta hoy: un gasto anotado con
+/// fecha futura todavía no se gastó.
+enum BudgetWatch {
+    struct Crossing: Equatable, Identifiable {
+        /// "AAAA-MM|total|80", "AAAA-MM|🍔 Comida|100".
+        let id: String
+        let title: String
+        let body: String
+        /// Los niveles que quedan avisados con éste: al cruzar el 100 % de
+        /// golpe, el 80 % ya no tiene sentido.
+        let marks: [String]
+    }
+
+    static let levels = [80, 100]
+
+    static func crossings(doc: FinancesDocument, now: Date = Date()) -> [Crossing] {
+        let cal = FinanceEngine.calendar
+        let c = cal.dateComponents([.year, .month, .day], from: now)
+        guard let y = c.year, let m = c.month, let d = c.day,
+              FinanceEngine.pendingStart(doc: doc, now: now) == nil
+        else { return [] }
+        let ym = String(format: "%04d-%02d", y, m)
+        let hoy = FinanceEngine.key(y, m, d)
+        let ya = doc.config.budgetAlerts
+        func money(_ n: Double) -> String { Money.format(n, doc: doc) }
+
+        var porCategoria: [String: Double] = [:]
+        var total = 0.0
+        for g in doc.realExpenses where g.date.hasPrefix(ym) && g.date <= hoy {
+            total += g.amount
+            porCategoria[g.category, default: 0] += g.amount
+        }
+
+        var salida: [Crossing] = []
+        func revisar(_ nombre: String, gastado: Double, tope: Double,
+                     texto: (Int) -> (String, String)) {
+            guard tope > 0 else { return }
+            let pct = gastado / tope * 100
+            let cruzados = levels.filter { pct >= Double($0) }
+            guard let mayor = cruzados.last else { return }
+            let marcas = cruzados.map { "\(ym)|\(nombre)|\($0)" }
+            guard !ya.contains("\(ym)|\(nombre)|\(mayor)") else { return }
+            let (titulo, cuerpo) = texto(mayor)
+            salida.append(Crossing(id: "\(ym)|\(nombre)|\(mayor)", title: titulo, body: cuerpo, marks: marcas))
+        }
+
+        let presupuesto = FinanceEngine.prepared(doc).budget(for: ym)
+        let diasMes = FinanceEngine.daysIn(y, m)
+        let quedanDias = diasMes - d + 1
+        revisar("total", gastado: total, tope: presupuesto) { nivel in
+            if nivel >= 100 {
+                return ("Te pasaste del presupuesto del mes",
+                        "Llevas \(money(total)) de \(money(presupuesto)): \(money(total - presupuesto)) de más.")
+            }
+            let queda = presupuesto - total
+            return ("Llevas el \(nivel) % del presupuesto del mes",
+                    "Gastaste \(money(total)) de \(money(presupuesto)). Quedan \(money(queda)) para \(quedanDias) días, \(money(queda / Double(quedanDias))) por día.")
+        }
+        for (categoria, limite) in doc.categoryBudgets.sorted(by: { $0.key < $1.key }) {
+            let gastado = porCategoria[categoria] ?? 0
+            revisar(categoria, gastado: gastado, tope: limite) { nivel in
+                nivel >= 100
+                    ? ("\(categoria): pasaste el límite", "\(money(gastado)) de \(money(limite)) este mes, \(money(gastado - limite)) de más.")
+                    : ("\(categoria): \(nivel) % del límite", "\(money(gastado)) de \(money(limite)) este mes.")
+            }
+        }
+        return salida
+    }
+}
+
 // MARK: - Lo que se saca del documento una sola vez
 
 extension FinanceEngine {
@@ -677,5 +750,118 @@ enum Money {
     /// y saldos sueltos, donde no hay una columna que diga de qué lado está.
     static func signed(_ n: Double, doc: FinancesDocument) -> String {
         (n < 0 ? "-" : "") + format(n, doc: doc)
+    }
+}
+
+// MARK: - Lo seguro y lo que viene (cabecera y lista de Finanzas)
+
+extension FinanceEngine {
+    /// Hasta cuándo llega la planilla sin los ingresos que todavía no
+    /// confirmaste, y cómo cierra el mes con y sin ellos.
+    struct Outlook: Equatable {
+        /// El primer día desde hoy en que el saldo, sin lo que falta cobrar,
+        /// queda por debajo de cero. `nil`: llegas a fin de mes.
+        var shortDate: String?
+        /// Lo que falta ese día.
+        var shortBy: Double = 0
+        /// El saldo del último día del mes, contando todo.
+        var endBalance: Double = 0
+        /// El mismo saldo sin lo que falta cobrar.
+        var safeEndBalance: Double = 0
+        /// Lo que falta cobrar este mes.
+        var pending: Double = 0
+    }
+
+    static func outlook(doc: FinancesDocument, now: Date = Date()) -> Outlook? {
+        let c = calendar.dateComponents([.year, .month], from: now)
+        guard let y = c.year, let m = c.month,
+              let mes = months(from: y, m, horizon: 1, doc: doc, today: now).first,
+              !mes.beforeStart, let ultimo = mes.days.last else { return nil }
+        let hoy = FinDate.todayKey(now)
+        let pendientes = pendingIncome(doc: doc, now: now)
+        var out = Outlook(endBalance: ultimo.balance)
+        out.pending = pendientes.reduce(0) { $0 + $1.event.amount }
+        out.safeEndBalance = ultimo.balance - out.pending
+        for dia in mes.days where dia.date >= hoy {
+            let sinCobrar = pendientes.filter { $0.date <= dia.date }.reduce(0) { $0 + $1.event.amount }
+            let seguro = dia.balance - sinCobrar
+            if seguro < 0 {
+                out.shortDate = dia.date
+                out.shortBy = -seguro
+                break
+            }
+        }
+        return out
+    }
+
+    /// Cuánto puedes gastar por día lo que queda del mes sin pasarte del
+    /// presupuesto variable, y a cuánto vienes gastando.
+    struct DailyPace: Equatable {
+        /// Por día para los días que vienen (o lo que queda, si hoy es el último).
+        var perDay: Double
+        /// Lo gastado de verdad hasta hoy, dividido entre los días que van.
+        var average: Double
+        var daysAhead: Int
+    }
+
+    static func dailyPace(doc: FinancesDocument, now: Date = Date()) -> DailyPace? {
+        guard let a = allowance(doc: doc, now: now) else { return nil }
+        let hoy = FinDate.todayKey(now)
+        let c = calendar.dateComponents([.year, .month, .day], from: now)
+        guard let y = c.year, let m = c.month, let d = c.day,
+              let mes = months(from: y, m, horizon: 1, doc: doc, today: now).first else { return nil }
+        let gastado = mes.days.filter { $0.date <= hoy }.reduce(0) { $0 + $1.realExpense }
+        let despues = a.daysLeft - 1
+        return DailyPace(perDay: despues > 0 ? a.remaining / Double(despues) : a.remaining,
+                         average: gastado / Double(max(d, 1)), daysAhead: despues)
+    }
+
+    /// Lo que viene de aquí a fin de mes: ingresos y fijos, gastos anotados
+    /// con fecha futura y los ingresos atrasados que no marcaste.
+    struct Coming: Identifiable, Equatable {
+        let id: String
+        let date: String
+        let title: String
+        let amount: Double
+        let isIncome: Bool
+        /// Un ingreso que todavía no confirmaste.
+        let pending: Bool
+    }
+
+    static func coming(doc: FinancesDocument, now: Date = Date()) -> [Coming] {
+        let hoy = FinDate.todayKey(now)
+        let c = calendar.dateComponents([.year, .month], from: now)
+        guard let y = c.year, let m = c.month else { return [] }
+        let fin = key(y, m, daysIn(y, m))
+        let prep = prepared(doc)
+        func titulo(_ note: String?, _ cat: String) -> String {
+            if let n = note?.trimmingCharacters(in: .whitespaces), !n.isEmpty { return n }
+            return cat
+        }
+        var out: [Coming] = []
+        // Los atrasados primero: ya debían haber entrado.
+        for p in pendingIncome(doc: doc, now: now) where p.date <= hoy {
+            out.append(Coming(id: "p|\(p.id)", date: p.date, title: titulo(p.event.note, p.event.category),
+                              amount: p.event.amount, isIncome: true, pending: true))
+        }
+        guard var dia = calendar.date(byAdding: .day, value: 1, to: FinDate.date(hoy)) else { return out }
+        var pasos = 0
+        while HabitDay.key(dia) <= fin, pasos < 40 {
+            let k = HabitDay.key(dia)
+            for e in prep.events(on: k) {
+                // Un fijo que ya marcaste pagado no está por venir.
+                if e.type == .expense, doc.paidFixed.contains("\(e.id)|\(k.prefix(7))") { continue }
+                let pend = e.type == .income && !prep.config.isReceived(e.id, on: k)
+                out.append(Coming(id: "e|\(e.id)|\(k)", date: k, title: titulo(e.note, e.category),
+                                  amount: e.amount, isIncome: e.type == .income, pending: pend))
+            }
+            for g in prep.realListByDate[k] ?? [] {
+                out.append(Coming(id: "r|\(g.id)", date: k, title: titulo(g.note, g.category),
+                                  amount: g.amount, isIncome: false, pending: false))
+            }
+            dia = calendar.date(byAdding: .day, value: 1, to: dia) ?? dia.addingTimeInterval(86_400)
+            pasos += 1
+        }
+        return out
     }
 }

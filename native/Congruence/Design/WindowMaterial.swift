@@ -84,6 +84,8 @@ struct AppBackground: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("translucency") private var levelRaw = Translucency.medium.rawValue
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.system.rawValue
+    private var framed: Bool { themeRaw == AppTheme.framed.rawValue }
     /// Si en macOS está activado "Reducir transparencia", el fondo es sólido
     /// aunque hayas elegido vidrio: ese ajuste existe porque a alguien el
     /// fondo translúcido le cuesta leerlo, y manda sobre el gusto.
@@ -98,11 +100,16 @@ struct AppBackground: View {
         return level == .solid ? 1 : 0.88
     }
 
-    private var opaqueWindow: Bool { scheme == .light || level == .solid }
+    private var opaqueWindow: Bool { framed || scheme == .light || level == .solid }
 
     var body: some View {
         #if os(macOS)
         ZStack {
+            if framed {
+                // Marco negro: sin material ni cielo, un negro sólido.
+                AppTheme.frameColor
+                TransparentWindow(transparent: false).frame(width: 0, height: 0)
+            } else {
             // En claro el velo tapa el 88 % del material: lo que se ve de
             // atrás es casi nada, y una ventana transparente obliga al
             // sistema a recomponerla con el escritorio en cada cuadro del
@@ -127,12 +134,17 @@ struct AppBackground: View {
                 .frame(maxHeight: .infinity, alignment: .top)
             }
             TransparentWindow(transparent: !opaqueWindow).frame(width: 0, height: 0)
+            }
         }
         .ignoresSafeArea()
         #else
         ZStack {
-            Palette.base
-            if scheme == .light { SkyWash() }
+            if framed {
+                AppTheme.frameColor
+            } else {
+                Palette.base
+                if scheme == .light { SkyWash() }
+            }
         }
         .ignoresSafeArea()
         #endif

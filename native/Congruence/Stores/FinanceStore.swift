@@ -32,6 +32,9 @@ final class FinanceStore {
     private(set) var deletedExpenseIds: Set<String>
 
     @ObservationIgnored var onLocalChange: (() -> Void)?
+    /// Cualquier cambio del documento, venga de acá o de la nube: lo usan los
+    /// avisos (presupuesto y cierre del día).
+    @ObservationIgnored var onDocumentChange: (() -> Void)?
 
     private let fileURL: URL
 
@@ -107,6 +110,7 @@ final class FinanceStore {
     private func commit() {
         writeToDisk()
         onLocalChange?()
+        onDocumentChange?()
     }
 
     /// Versión de la nube: reemplaza todo sin avisar (si avisara, la volvería a subir).
@@ -125,6 +129,7 @@ final class FinanceStore {
         UndoCenter.shared.clear(self)
         document = clean
         writeToDisk()
+        onDocumentChange?()
     }
 
     // MARK: - Deshacer y restaurar
@@ -338,6 +343,18 @@ final class FinanceStore {
             eventos[i].account = account
             document.events = eventos
         }
+        commit()
+    }
+
+    /// Los avisos de presupuesto que ya salieron: no se repiten en este mes
+    /// ni en tus otros equipos.
+    func markBudgetAlerts(_ marcas: [String]) {
+        var config = document.config
+        let antes = config.budgetAlerts
+        let despues = antes.union(marcas)
+        guard despues != antes else { return }
+        config.budgetAlerts = despues
+        document.config = config
         commit()
     }
 

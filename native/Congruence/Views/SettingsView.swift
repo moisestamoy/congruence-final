@@ -13,6 +13,7 @@ struct SettingsView: View {
     var onLogin: () -> Void = {}
 
     @AppStorage("translucency") private var translucencyRaw = Translucency.medium.rawValue
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.system.rawValue
     @Environment(AuthService.self) private var auth
     @Environment(SyncService.self) private var sync
     @Environment(FinanceStore.self) private var finances
@@ -22,6 +23,11 @@ struct SettingsView: View {
     @Environment(\.isCompact) private var isCompact
 
     @State private var startingOver = false
+    @State private var editingHabitReminder = false
+    @State private var editingFinanceReminder = false
+    @AppStorage(HabitReminder.enabledKey) private var habitReminderOn = false
+    @AppStorage(FinanceReminder.enabledKey) private var financeReminderOn = false
+    @AppStorage(FinanceReminder.budgetKey) private var budgetAlertsOn = true
     @State private var confirmingSignOut = false
     @State private var deletingHabit: Habit?
     @State private var backups: [DataVault.Backup] = []
@@ -35,6 +41,15 @@ struct SettingsView: View {
 
     private var sideMargin: CGFloat { isCompact ? 18 : 28 }
 
+    private var financeDetail: String {
+        switch (financeReminderOn, budgetAlertsOn) {
+        case (true, true):   return "Cierre del día por la noche y presupuesto al 80 % y 100 %."
+        case (true, false):  return "Cierre del día por la noche."
+        case (false, true):  return "Presupuesto al 80 % y 100 %."
+        case (false, false): return "Apagados."
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
@@ -44,13 +59,19 @@ struct SettingsView: View {
                     .foregroundStyle(Palette.text)
 
                 section("Apariencia") {
-                    // El tema es siempre el del sistema; no hay nada que elegir.
+                    row("Tema", detail: "Sistema sigue a tu Mac. Marco negro: barra oscura y contenido en blanco. Oscuro: todo de noche.") {
+                        options(AppTheme.allCases, selected: AppTheme(rawValue: themeRaw) ?? .system,
+                                label: \.label) { themeRaw = $0.rawValue }
+                    }
+                    divider
                     #if os(macOS)
+                    if themeRaw != AppTheme.framed.rawValue {
                     row("Fondo de la ventana", detail: "Cuánto deja ver lo que hay detrás.") {
                         options(Translucency.allCases, selected: Translucency(rawValue: translucencyRaw) ?? .medium,
                                 label: \.label) { translucencyRaw = $0.rawValue }
                     }
                     divider
+                    }
                     #endif
                     row("Sonidos", detail: "Al guardar una nota o anotar un movimiento.") {
                         Toggle("", isOn: Binding(get: { tasks.document.soundEnabled },
@@ -58,6 +79,18 @@ struct SettingsView: View {
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(Palette.accent)
+                    }
+                }
+
+                section("Avisos") {
+                    row("Hábitos", detail: habitReminderOn
+                        ? "Un recordatorio si a esa hora no marcaste nada."
+                        : "Apagado.") {
+                        action("Cambiar…") { editingHabitReminder = true }
+                    }
+                    divider
+                    row("Finanzas", detail: financeDetail) {
+                        action("Cambiar…") { editingFinanceReminder = true }
                     }
                 }
 
@@ -132,6 +165,8 @@ struct SettingsView: View {
             .padding(.horizontal, sideMargin)
             .frame(maxWidth: .infinity)
         }
+        .sheet(isPresented: $editingHabitReminder) { HabitReminderSheet() }
+        .sheet(isPresented: $editingFinanceReminder) { FinanceReminderSheet() }
         .sheet(isPresented: $startingOver) {
             FreshStartSheet(budget: finances.document.config.monthlyFixedBudget)
         }
