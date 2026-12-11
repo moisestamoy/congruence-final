@@ -40,9 +40,23 @@ extension DiaryStore {
     func addTask(_ parsed: TaskParse) -> TodoTask? {
         let texto = parsed.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !texto.isEmpty else { return nil }
+        var groupId = parsed.groupId
+        var nuevo: TaskGroup?
+        if groupId == nil, let nombre = parsed.newGroupName {
+            if let g = groups.first(where: { TaskParse.fold($0.name) == TaskParse.fold(nombre) }) {
+                groupId = g.id
+            } else {
+                let g = TaskGroup(name: nombre, color: TaskGroup.palette[groups.count % TaskGroup.palette.count])
+                groupId = g.id
+                nuevo = g
+            }
+        }
         let tarea = TodoTask(text: texto, deadline: parsed.deadline, time: parsed.time,
-                             groupId: parsed.groupId, important: parsed.important, someday: parsed.someday)
-        edit("Nueva tarea") { $0.tasks.insert(tarea, at: 0) }
+                             groupId: groupId, important: parsed.important, someday: parsed.someday)
+        edit("Nueva tarea") { doc in
+            if let nuevo { doc.groups.append(nuevo) }
+            doc.tasks.insert(tarea, at: 0)
+        }
         return tarea
     }
 

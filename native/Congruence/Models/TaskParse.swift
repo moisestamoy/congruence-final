@@ -11,12 +11,14 @@ struct TaskParse: Equatable {
     var deadline: String?
     var time: String?
     var groupId: String?
+    /// "#trabajo" cuando no hay grupo Trabajo: se crea al guardar la tarea.
+    var newGroupName: String?
     var important = false
     var someday = false
 
     /// Hay algo para mostrar debajo del campo.
     var understoodSomething: Bool {
-        deadline != nil || time != nil || groupId != nil || important || someday
+        deadline != nil || time != nil || groupId != nil || newGroupName != nil || important || someday
     }
 
     static func fold(_ s: String) -> String {
@@ -49,6 +51,12 @@ struct TaskParse: Equatable {
                 if let g = groups.first(where: { fold($0.name) == buscado })
                     ?? groups.first(where: { fold($0.name).hasPrefix(buscado) }) {
                     r.groupId = g.id
+                    take(i)
+                } else if r.newGroupName == nil, buscado.first?.isLetter == true {
+                    // "#1" no es un grupo; "#trabajo" sí, aunque todavía no exista.
+                    let nombre = String(originales[i].dropFirst())
+                        .trimmingCharacters(in: CharacterSet(charactersIn: ".,;"))
+                    r.newGroupName = nombre.prefix(1).uppercased() + nombre.dropFirst()
                     take(i)
                 }
             }

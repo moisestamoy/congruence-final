@@ -135,7 +135,7 @@ struct TasksView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(DateFormatter.es("EEEE, d 'de' MMMM").string(from: Date()).sentenceCased)
+            Text(DateFormatter.es("EEEE, d 'de' MMMM 'de' yyyy").string(from: Date()).sentenceCased)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.textMuted)
             Text("Tareas")

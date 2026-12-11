@@ -677,7 +677,9 @@ do {
     p = TaskParse.parse("Mandar factura hoy", now: at("2026-12-11", 2))
     check(p.deadline == "2026-12-10", "a las 2 AM hoy sigue siendo ayer: \(p)")
     p = TaskParse.parse("Ir #nada", groups: [g], now: jueves)
-    check(p.text == "Ir #nada" && p.groupId == nil, "un grupo que no existe queda en el texto")
+    check(p.text == "Ir" && p.groupId == nil && p.newGroupName == "Nada", "un grupo que no existe se propone nuevo: \(p)")
+    p = TaskParse.parse("Ver resultado #1", groups: [g], now: jueves)
+    check(p.text == "Ver resultado #1" && p.newGroupName == nil, "#1 no es un grupo: \(p)")
 
     seccion("Tareas: grupos por fecha")
     let hoy = day("2026-12-10")
@@ -705,6 +707,11 @@ do {
           "los campos que no conoce viajan intactos")
     let nueva = ds.addTask(TaskParse.parse("Nueva mañana", now: Date()))
     check(nueva != nil && ds.tasks.count == 2 && ds.tasks.first?.id == nueva?.id, "la nueva va arriba")
+    let conGrupo = ds.addTask(TaskParse.parse("Informe #trabajo", groups: ds.groups, now: Date()))
+    let otra = ds.addTask(TaskParse.parse("Planilla #Trabajo", groups: ds.groups, now: Date()))
+    check(ds.groups.count == 1 && ds.groups.first?.name == "Trabajo" && conGrupo?.groupId == ds.groups.first?.id
+          && otra?.groupId == conGrupo?.groupId, "#trabajo crea el grupo una sola vez: \(ds.groups.map(\.name))")
+    ds.removeTask(conGrupo!.id); ds.removeTask(otra!.id)
     ds.toggleTask("vieja")
     check(ds.tasks.first { $0.id == "vieja" }?.completed == true && ds.doneTasks().count == 1, "marcar hecha")
 

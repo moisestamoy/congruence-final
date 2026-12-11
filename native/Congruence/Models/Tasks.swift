@@ -102,6 +102,9 @@ struct TaskGroup: JSONRecord, Identifiable {
         self.color = color
     }
 
+    /// Los colores que toman los grupos nuevos, en orden.
+    static let palette = ["#3aada8", "#818cf8", "#f472b6", "#f59e0b", "#34d399", "#60a5fa", "#f87171"]
+
     var id: String { get { string("id") ?? "" } set { set("id", .string(newValue)) } }
     var name: String { get { string("name") ?? "" } set { set("name", .string(newValue)) } }
     var color: String { get { string("color") ?? "#3aada8" } set { set("color", .string(newValue)) } }

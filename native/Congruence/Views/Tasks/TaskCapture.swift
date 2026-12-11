@@ -9,6 +9,7 @@ struct TaskCapture: View {
     let onSubmit: (TaskParse) -> Void
 
     @Environment(DiaryStore.self) private var store
+    @Environment(\.isCompact) private var isCompact
 
     private var parsed: TaskParse { TaskParse.parse(text, groups: store.groups) }
 
@@ -20,7 +21,8 @@ struct TaskCapture: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.textFaint)
                     .frame(width: 18, height: 18)
-                TextField("Nueva tarea — \"llamar al contador mañana 10am #casa\"", text: $text)
+                TextField(isCompact ? "Nueva tarea — \"mañana 10am #casa\""
+                                    : "Nueva tarea — \"llamar al contador mañana 10am #casa\"", text: $text)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .foregroundStyle(Palette.text)
@@ -53,6 +55,10 @@ struct TaskCapture: View {
         if let d = p.deadline { partes.append(TaskDateLabel.text(d)) }
         if let h = p.time { partes.append(h) }
         if let g = store.group(p.groupId) { partes.append(g.name) }
+        else if let n = p.newGroupName {
+            let existe = store.groups.contains { TaskParse.fold($0.name) == TaskParse.fold(n) }
+            partes.append(existe ? n : "\(n) (grupo nuevo)")
+        }
         if p.important { partes.append("Importante") }
         return partes.joined(separator: " · ")
     }
