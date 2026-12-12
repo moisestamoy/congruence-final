@@ -273,6 +273,10 @@ struct TransactionSheet: View {
     @State private var account: String?
     @State private var creatingAccounts = false
     @State private var confirmingDelete = false
+    /// "café 3,5 ayer revolut": escrito de corrido, llena el formulario.
+    @State private var quickText = ""
+    @State private var quickParsed = false
+    @FocusState private var quickFocused: Bool
     /// El último banco usado: lo normal es pagar casi todo con el mismo.
     @AppStorage("fin.lastAccount") private var lastAccount = ""
 
@@ -339,6 +343,8 @@ struct TransactionSheet: View {
                         .microLabelStyle(Palette.textFaint, size: 9)
                 }
             }
+
+            if editing == nil { quickLine }
 
             recurringToggle
 
@@ -461,6 +467,57 @@ struct TransactionSheet: View {
                 Text("Es un fijo recurrente: se borra de todos los meses.")
             }
         }
+    }
+
+    /// Una línea para escribir el gasto como lo dirías. Lo que entiende se
+    /// ve abajo en el formulario; Enter lo guarda.
+    private var quickLine: some View {
+        HStack(spacing: 10) {
+            Image(systemName: quickParsed ? "checkmark.circle.fill" : "text.cursor")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(quickParsed ? FinPalette.income : Palette.textFaint)
+                .contentTransition(.symbolEffect(.replace))
+            ZStack(alignment: .leading) {
+                if quickText.isEmpty {
+                    Text("Escríbelo: café 3,5 ayer revolut")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Palette.textFaint.opacity(0.7))
+                        .allowsHitTesting(false)
+                }
+                TextField("", text: $quickText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Palette.text)
+                    .focused($quickFocused)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit { if quickParsed { save() } }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 42)
+        .background(Palette.inputBackground, in: RoundedRectangle(cornerRadius: Radius.row))
+        .overlay(RoundedRectangle(cornerRadius: Radius.row)
+            .stroke(quickParsed ? FinPalette.income.opacity(0.5) : Palette.hairlineFaint, lineWidth: 1))
+        .onChange(of: quickText) { applyQuick() }
+        .onAppear {
+            // Abrir y escribir, sin tocar nada antes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { quickFocused = true }
+        }
+    }
+
+    private func applyQuick() {
+        let doc = store.document
+        guard let p = QuickExpense.parse(quickText, accounts: doc.config.accounts,
+                                         learned: QuickExpense.learnedCategories(doc.realExpenses))
+        else { quickParsed = false; return }
+        quickParsed = true
+        type = .expense
+        amountText = MonthTable.plain(p.amount)
+        category = p.category
+        note = p.what
+        if let dia = p.date { date = FinDate.date(dia) }
+        if let banco = p.account { account = banco }
     }
 
     private var recurringToggle: some View {

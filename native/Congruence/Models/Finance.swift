@@ -143,6 +143,13 @@ struct FinancialConfig: JSONRecord {
         get { string("confirmIncomeSince") }
         set { set("confirmIncomeSince", .from(newValue)) }
     }
+    /// Los avisos de presupuesto que ya salieron, como "AAAA-MM|total|80" o
+    /// "AAAA-MM|🍔 Comida|100". Viaja con el documento para que el iPhone y
+    /// la Mac no avisen dos veces lo mismo.
+    var budgetAlerts: Set<String> {
+        get { Set((raw["budgetAlerts"]?.arrayValue ?? []).compactMap(\.stringValue)) }
+        set { raw["budgetAlerts"] = newValue.isEmpty ? nil : .array(newValue.sorted().map { .string($0) }) }
+    }
     /// El día en que esto empezó a existir: lo anterior ya estaba contado.
     static let confirmIncomeDefault = "2026-12-05"
     /// Si el ingreso `id` que cae el día `date` ya está en tus cuentas.
@@ -413,6 +420,138 @@ enum QuickExpense {
         let amount: Double
         let what: String
         let category: String
+        /// El día que dijiste ("ayer", "lunes", "3/12"), `nil` si es hoy.
+        var date: String? = nil
+        /// El banco que nombraste (id de `BankAccount`), si nombraste uno.
+        var account: String? = nil
+    }
+
+    /// Lo mismo, pero además entiende cuándo ("ayer", "anteayer", "lunes",
+    /// "3/12") y de qué banco ("revolut", "con bbva"), en cualquier lugar de
+    /// la frase: "café 3,5 ayer revolut". Con `learned`, una descripción que
+    /// ya usaste vuelve con la categoría que le diste la última vez.
+    static func parse(_ texto: String, accounts: [BankAccount], today: Date = Date(),
+                      learned: [String: String] = [:]) -> Parsed? {
+        var tokens = texto.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !tokens.isEmpty else { return nil }
+        var fecha: String?
+        var banco: String?
+
+        // El banco: el nombre más largo primero ("Revolut Business" antes que
+        // "Revolut"); si no está entero, la primera palabra de uno solo.
+        let normalizados = tokens.map(normalize)
+        let cuentas = accounts
+            .map { ($0.id, $0.name.split(whereSeparator: \.isWhitespace).map { normalize(String($0)) }) }
+            .filter { !$0.1.isEmpty }
+            .sorted { $0.1.count > $1.1.count }
+        var quitar: Range<Int>?
+        buscar: for (id, palabras) in cuentas where palabras.count <= normalizados.count {
+            for i in 0...(normalizados.count - palabras.count)
+            where Array(normalizados[i..<(i + palabras.count)]) == palabras {
+                banco = id; quitar = i..<(i + palabras.count); break buscar
+            }
+        }
+        if banco == nil {
+            for (i, t) in normalizados.enumerated() where t.count >= 3 {
+                let candidatos = cuentas.filter { $0.1.first == t }
+                if candidatos.count == 1 { banco = candidatos[0].0; quitar = i..<(i + 1); break }
+            }
+        }
+        if var r = quitar {
+            if r.lowerBound > 0, prepositions.contains(normalizados[r.lowerBound - 1]) {
+                r = (r.lowerBound - 1)..<r.upperBound
+            }
+            tokens.removeSubrange(r)
+        }
+
+        // El día: una sola vez, la primera que aparezca.
+        let cal = Calendar.current
+        let hoy = cal.startOfDay(for: today)
+        var i = 0
+        while i < tokens.count, fecha == nil {
+            let t = normalize(tokens[i])
+            var dia: Date?
+            var largo = 1
+            if t == "hoy" {
+                dia = hoy
+            } else if t == "ayer" {
+                dia = cal.date(byAdding: .day, value: -1, to: hoy)
+            } else if t == "anteayer" || t == "antier" {
+                dia = cal.date(byAdding: .day, value: -2, to: hoy)
+            } else if t == "antes", i + 2 < tokens.count,
+                      normalize(tokens[i + 1]) == "de", normalize(tokens[i + 2]) == "ayer" {
+                dia = cal.date(byAdding: .day, value: -2, to: hoy); largo = 3
+            } else if let semana = weekdays[t] {
+                // El último que pasó: "lunes" un lunes es el de la semana pasada.
+                let hoyDia = cal.component(.weekday, from: hoy)
+                var atras = (hoyDia - semana + 7) % 7
+                if atras == 0 { atras = 7 }
+                dia = cal.date(byAdding: .day, value: -atras, to: hoy)
+            } else if let d = dayMonth(t, today: hoy, calendar: cal) {
+                dia = d
+            }
+            if let dia {
+                var desde = i
+                if desde > 0, ["el", "del", "este", "pasado"].contains(normalize(tokens[desde - 1])) { desde -= 1 }
+                tokens.removeSubrange(desde..<(i + largo))
+                fecha = cal.isDate(dia, inSameDayAs: hoy) ? nil : HabitDay.key(dia)
+                // "hoy" no cambia nada, pero se quita igual de la descripción.
+                if fecha == nil { break }
+            } else {
+                i += 1
+            }
+        }
+
+        guard let base = parse(tokens.joined(separator: " ")) else { return nil }
+        let categoria = learned[normalize(base.what)] ?? base.category
+        return Parsed(amount: base.amount, what: base.what, category: categoria,
+                      date: fecha, account: banco)
+    }
+
+    /// Lo que se ignora delante del banco: "con revolut", "desde bbva".
+    private static let prepositions: Set<String> = ["con", "en", "desde", "de", "por", "via"]
+
+    private static let weekdays: [String: Int] = [
+        "domingo": 1, "lunes": 2, "martes": 3, "miercoles": 4, "jueves": 5, "viernes": 6, "sabado": 7
+    ]
+
+    /// "3/12", "3-12", "3/12/26", "03/12/2026": día y mes, como se escribe
+    /// en español. Sin año, uno que todavía no llegó es del año pasado.
+    private static func dayMonth(_ t: String, today: Date, calendar cal: Calendar) -> Date? {
+        let partes = t.split(whereSeparator: { $0 == "/" || $0 == "-" }).map(String.init)
+        guard (2...3).contains(partes.count), partes.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+              let d = Int(partes[0]), let m = Int(partes[1]), (1...31).contains(d), (1...12).contains(m)
+        else { return nil }
+        var y = cal.component(.year, from: today)
+        if partes.count == 3, let a = Int(partes[2]) { y = a < 100 ? 2000 + a : a }
+        guard var fecha = cal.date(from: DateComponents(year: y, month: m, day: d)),
+              cal.component(.day, from: fecha) == d
+        else { return nil }
+        if partes.count == 2, fecha > today, let antes = cal.date(byAdding: .year, value: -1, to: fecha) {
+            fecha = antes
+        }
+        return fecha
+    }
+
+    /// Para comparar palabras: sin mayúsculas, tildes ni signos alrededor.
+    static func normalize(_ s: String) -> String {
+        s.lowercased()
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "es"))
+            .trimmingCharacters(in: .punctuationCharacters.subtracting(CharacterSet(charactersIn: "/-")))
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// La categoría que le diste la última vez a cada descripción, para no
+    /// tener que corregirla de nuevo. "📦 Otros" no se aprende: es no elegir.
+    static func learnedCategories(_ gastos: [DailyRealExpense]) -> [String: String] {
+        var mapa: [String: String] = [:]
+        for g in gastos.sorted(by: { $0.date < $1.date }) {
+            guard let nota = g.note, !g.category.isEmpty, g.category != "📦 Otros" else { continue }
+            // "Club House · ARS 69.833,33": lo de después del punto es la moneda original.
+            let que = normalize(nota.components(separatedBy: " · ")[0])
+            if !que.isEmpty { mapa[que] = g.category }
+        }
+        return mapa
     }
 
     private static let numero = #"(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)"#

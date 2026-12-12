@@ -19,6 +19,8 @@ struct FinancesView: View {
     @State private var bellBounce = 0
     @State private var startingMonth = false
     @State private var editingAccounts = false
+    /// Lo deja la notificación de la noche al tocar "Anotar".
+    @AppStorage(FinanceReminder.addNowKey) private var addNow = false
     /// El día para el que "Sí, anotar" abrió un gasto.
     @State private var addingOn: String?
 
@@ -32,17 +34,17 @@ struct FinancesView: View {
 
     var body: some View {
         let months = FinanceEngine.months(from: viewYear, viewMonth, horizon: horizon, doc: doc)
-        let viewed = months.first.map { FinanceEngine.stats(for: $0, doc: doc) } ?? .init()
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header(alerts: FinanceAlerts.scan(months))
                 MonthStartBanner(onStart: { startingMonth = true })
                 DayCloseBanner(onAddExpense: { addingOn = $0 })
-                MetricCards(doc: doc, stats: viewed,
-                            onSetBalance: { store.setCurrentBalance($0) },
-                            onOpenGoals: { showingGoals = true },
-                            onEditAccounts: { editingAccounts = true })
+                FinanceFigures(doc: doc,
+                               onSetBalance: { store.setCurrentBalance($0) },
+                               onEditAccounts: { editingAccounts = true },
+                               onOpenGoals: { showingGoals = true })
+                    .padding(.vertical, 4)
                 controlBar
 
                 LazyVGrid(columns: grid(560), spacing: 22) {
@@ -56,18 +58,22 @@ struct FinancesView: View {
                     }
                 }
 
-                LazyVGrid(columns: grid(520), spacing: 22) {
-                    if let primero = months.first {
-                        PayablesCard(month: primero, doc: doc)
-                        CashFlowCard(month: primero, doc: doc)
+                if let primero = months.first {
+                    if isCompact {
+                        VStack(alignment: .leading, spacing: 40) {
+                            FinanceSpending(month: primero, doc: doc)
+                            FinanceComing(doc: doc)
+                        }
+                        .padding(.top, 12)
+                    } else {
+                        HStack(alignment: .top, spacing: 56) {
+                            FinanceSpending(month: primero, doc: doc)
+                                .frame(maxWidth: .infinity)
+                            FinanceComing(doc: doc)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .padding(.top, 12)
                     }
-                    AnnualCard(doc: doc)
-                }
-
-                LazyVGrid(columns: grid(520), spacing: 22) {
-                    CategoryBreakdown(stats: viewed, doc: doc,
-                                      title: FinDate.monthTitle(viewYear, viewMonth))
-                    CategoryBudgetsPanel(stats: viewed, doc: doc)
                 }
             }
             .padding(isCompact ? 16 : 28)
@@ -84,6 +90,11 @@ struct FinancesView: View {
         }
         // El + de la barra del teléfono, en Finanzas, anota un movimiento.
         .onChange(of: phonePlus.tick) { newTransaction = true }
+        .onChange(of: addNow, initial: true) {
+            guard addNow else { return }
+            addNow = false
+            newTransaction = true
+        }
         .sheet(isPresented: $newTransaction) {
             TransactionSheet(mode: .new(date: FinDate.todayKey(), type: .expense, askDate: true))
         }

@@ -173,6 +173,48 @@ do {
     check(p("5€") == nil, "un monto solo no alcanza")
 }
 
+seccion("Gasto rápido con día y banco")
+do {
+    // Viernes 11 de diciembre de 2026.
+    let hoy = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12))!
+    let bancos = [BankAccount(id: "rb", name: "Revolut Business", balance: 0),
+                  BankAccount(id: "r", name: "Revolut", balance: 0),
+                  BankAccount(id: "b", name: "BBVA", balance: 0)]
+    func q(_ t: String, aprendido: [String: String] = [:]) -> QuickExpense.Parsed? {
+        QuickExpense.parse(t, accounts: bancos, today: hoy, learned: aprendido)
+    }
+    let a = q("café 3,5 ayer revolut")
+    check(a?.amount == 3.5 && a?.what == "café" && a?.date == "2026-12-10" && a?.account == "r",
+          "café 3,5 ayer revolut (salió \(String(describing: a)))")
+    let b = q("12 almuerzo anteayer con bbva")
+    check(b?.what == "almuerzo" && b?.date == "2026-12-09" && b?.account == "b", "anteayer con bbva")
+    let c = q("uber 8 revolut business")
+    check(c?.account == "rb" && c?.date == nil && c?.what == "uber", "el nombre más largo gana")
+    let d = q("cena 30 el lunes")
+    check(d?.date == "2026-12-07" && d?.what == "cena", "lunes es el último lunes")
+    let e = q("cine 9 viernes")
+    check(e?.date == "2026-12-04", "el mismo día de la semana es el de la semana pasada")
+    let f = q("libro 15 3/12")
+    check(f?.date == "2026-12-03" && f?.what == "libro", "día/mes")
+    let g = q("hotel 80 28/12")
+    check(g?.date == "2025-12-28", "un día/mes que no llegó es del año pasado")
+    let h = q("café 3 hoy")
+    check(h?.date == nil && h?.what == "café", "hoy es hoy")
+    let i = q("café 3 antes de ayer")
+    check(i?.date == "2026-12-09" && i?.what == "café", "antes de ayer")
+    let j = q("club house 40", aprendido: ["club house": "🍔 Comida"])
+    check(j?.category == "🍔 Comida", "una descripción conocida trae su categoría")
+    check(q("ayer me fue bien en la reunión") == nil, "una frase con día no es un gasto")
+    check(q("12 café")?.account == nil, "sin banco no inventa uno")
+    let solo = [BankAccount(id: "rb", name: "Revolut Business", balance: 0)]
+    let k = QuickExpense.parse("taxi 7 revolut", accounts: solo, today: hoy)
+    check(k?.account == "rb" && k?.what == "taxi", "la primera palabra alcanza si es de un solo banco")
+
+    let gastos = [DailyRealExpense(date: "2026-12-01", amount: 50, category: "🍔 Comida", note: "Club House · ARS 69.833,33"),
+                  DailyRealExpense(date: "2026-12-02", amount: 5, category: "📦 Otros", note: "club house")]
+    check(QuickExpense.learnedCategories(gastos)["club house"] == "🍔 Comida", "Otros no se aprende y la moneda original se ignora")
+}
+
 // MARK: Finanzas
 seccion("Finanzas antes del inicio")
 do {
@@ -646,6 +688,105 @@ do {
     check(m.config.receivedIncome == ["sueldo|2026-12", "x|2026-12", "y|2026-12"],
           "las confirmaciones de cada dispositivo se suman: \(m.config.receivedIncome.sorted())")
     check(m.config.accounts.count == 1, "y la configuración sigue entera")
+}
+
+// MARK: Modo foco
+seccion("Modo foco")
+do {
+    let hoy = day("2026-12-11")
+    func con(_ id: String, hechos: Int, semanal: Int? = nil, since: String? = "2026-10-01") -> Habit {
+        var h = habit(id, weekly: semanal, since: since)
+        for i in 1...hechos { h.logs[HabitDay.key(HabitDay.adding(-i, to: hoy))] = HabitLog(date: "", completed: true) }
+        return h
+    }
+    let lista = [con("entrenar", hechos: 12, semanal: 6), con("mindset", hechos: 3), con("alimentacion", hechos: 5),
+                 con("np", hechos: 3), con("ventas", hechos: 2, semanal: 5), con("nota", hechos: 2),
+                 con("roleplay", hechos: 1, semanal: 3), con("dormir", hechos: 7)]
+    let s = FocusMode.suggestions(lista, today: hoy)
+    check(s.count == 5, "de 8 quedan 3 (salió \(s.map(\.id)))")
+    check(!s.contains { ["entrenar", "dormir", "alimentacion"].contains($0.id) }, "se quedan los que más se cumplen")
+    check(abs((FocusMode.rate(lista[0], today: hoy) ?? 0) - 12.0 / (30.0 * 6 / 7)) < 0.001, "un semanal se mide contra su mínimo")
+    check(FocusMode.rate(con("nuevo", hechos: 1, since: "2026-12-05"), today: hoy) == nil, "uno nuevo no se juzga")
+    var esencial = con("esencial", hechos: 0 + 1)
+    esencial.extras["essential"] = .bool(true)
+    check(!FocusMode.suggestions(lista + [esencial], today: hoy).contains { $0.id == "esencial" }, "los esenciales no se proponen")
+    check(FocusMode.suggestions(Array(lista.prefix(3)), today: hoy).isEmpty, "con tres o menos no propone nada")
+    var pausado = con("pausado", hechos: 1)
+    for i in 2...30 { pausado.logs[HabitDay.key(HabitDay.adding(-i, to: hoy))] = HabitLog(date: "", completed: false, status: .rest) }
+    check(FocusMode.rate(pausado, today: hoy) == 1, "los días en pausa no cuentan")
+
+    let st = store(lista)
+    st.archive(s.map(\.id))
+    check(st.habits.count == 3 && st.archivedHabits.count == 5, "archivar de una vez")
+}
+
+// MARK: Lo seguro y lo que viene
+seccion("Lo seguro y lo que viene")
+do {
+    var doc = FinancesDocument.empty
+    var cfg = doc.config
+    cfg.raw["cycleStartYearMonth"] = .string("2026-12")
+    cfg.raw["monthlyFixedBudget"] = .number(1550)
+    cfg.initialBalance = 2000
+    doc.config = cfg
+    doc.events = [FinancialEvent(id: "com", date: "2026-12-15", type: .income, amount: 4000,
+                                 category: "Comisiones", isRecurring: false)]
+    doc.realExpenses = [DailyRealExpense(date: "2026-12-02", amount: 100, category: "🍔 Comida"),
+                        DailyRealExpense(date: "2026-12-16", amount: 1822, category: "📦 Otros")]
+    let hoy = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12))!
+    let o = FinanceEngine.outlook(doc: doc, now: hoy)
+    check(o?.shortDate == "2026-12-16", "sin la comisión, el 16 no alcanza (salió \(String(describing: o?.shortDate)))")
+    check(abs((o?.shortBy ?? 0) - 622) < 0.01, "faltan 622 ese día (salió \(o?.shortBy ?? 0))")
+    check(abs((o?.endBalance ?? 0) - (o?.safeEndBalance ?? 0) - 4000) < 0.01, "con y sin cobrar difieren en la comisión")
+    var cobrado = doc
+    cobrado.config.receivedIncome = ["com|2026-12"]
+    check(FinanceEngine.outlook(doc: cobrado, now: hoy)?.shortDate == nil, "cobrada, llegas a fin de mes")
+    let p = FinanceEngine.dailyPace(doc: doc, now: hoy)
+    check(abs((p?.perDay ?? 0) - 50) < 0.01 && p?.daysAhead == 20, "por día: lo que queda entre los 20 días que vienen")
+    check(abs((p?.average ?? 0) - 100.0 / 11) < 0.01, "a cuánto vas: lo anotado entre los días que van")
+    let v = FinanceEngine.coming(doc: doc, now: hoy)
+    check(v.map(\.amount) == [4000, 1822], "lo que viene: la comisión y el gasto del 16 (salió \(v.map(\.amount)))")
+    check(v.first?.pending == true && v.first?.isIncome == true, "la comisión, por cobrar")
+}
+
+// MARK: Avisos de presupuesto
+seccion("Avisos de presupuesto")
+do {
+    var doc = FinancesDocument.empty
+    var cfg = doc.config
+    cfg.raw["cycleStartYearMonth"] = .string("2026-12")
+    cfg.raw["monthlyFixedBudget"] = .number(1000)
+    doc.config = cfg
+    doc.categoryBudgets = ["🍔 Comida": 200]
+    let hoy = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12))!
+    func con(_ gastos: [(String, Double, String)]) -> [BudgetWatch.Crossing] {
+        var d = doc
+        d.realExpenses = gastos.map { DailyRealExpense(date: $0.0, amount: $0.1, category: $0.2) }
+        return BudgetWatch.crossings(doc: d, now: hoy)
+    }
+    check(con([("2026-12-02", 100, "🍔 Comida")]).isEmpty, "lejos del límite, nada")
+    let c80 = con([("2026-12-02", 170, "🍔 Comida")])
+    check(c80.map(\.id) == ["2026-12|🍔 Comida|80"], "categoría al 85 %: aviso de 80 (salió \(c80.map(\.id)))")
+    let c100 = con([("2026-12-02", 250, "🍔 Comida"), ("2026-12-03", 600, "🚕 Transporte")])
+    check(c100.map(\.id).sorted() == ["2026-12|total|80", "2026-12|🍔 Comida|100"],
+          "total al 85 % y categoría pasada (salió \(c100.map(\.id)))")
+    check(c100.first { $0.id.hasSuffix("Comida|100") }?.marks.count == 2, "el 100 deja avisado también el 80")
+    check(con([("2026-12-20", 5000, "📦 Otros")]).isEmpty, "un gasto con fecha futura todavía no cuenta")
+    check(con([("2026-11-20", 5000, "📦 Otros")]).isEmpty, "uno del mes pasado tampoco")
+    var avisado = doc
+    avisado.config.budgetAlerts = ["2026-12|🍔 Comida|80", "2026-12|🍔 Comida|100"]
+    avisado.realExpenses = [DailyRealExpense(date: "2026-12-02", amount: 250, category: "🍔 Comida")]
+    check(BudgetWatch.crossings(doc: avisado, now: hoy).isEmpty, "lo ya avisado no se repite")
+    avisado.config.budgetAlerts = ["2026-12|🍔 Comida|80"]
+    check(BudgetWatch.crossings(doc: avisado, now: hoy).map(\.id) == ["2026-12|🍔 Comida|100"], "pasar del 80 al 100 avisa otra vez")
+
+    let url = tmp.appendingPathComponent("fin-\(UUID().uuidString)", isDirectory: true)
+    let fs = FinanceStore(directory: url)
+    var cambios = 0
+    fs.onDocumentChange = { cambios += 1 }
+    fs.markBudgetAlerts(["2026-12|total|80"])
+    fs.markBudgetAlerts(["2026-12|total|80"])
+    check(fs.document.config.budgetAlerts == ["2026-12|total|80"] && cambios == 1, "marcar dos veces lo mismo no vuelve a guardar")
 }
 
 print(fallos == 0 ? "\n✓ \(hechas) comprobaciones, todas bien" : "\n✗ \(fallos) de \(hechas) fallaron")

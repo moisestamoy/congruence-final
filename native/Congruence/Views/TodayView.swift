@@ -393,6 +393,10 @@ struct TodayView: View {
             habitsHeader
                 .padding(.bottom, 16)
 
+            if isToday {
+                FocusModeCard().padding(.bottom, 12)
+            }
+
             if store.habits.isEmpty {
                 Text("Todavía no hay hábitos.")
                     .font(.system(size: 12))
@@ -945,6 +949,7 @@ extension TodayView {
 
     private var habitCards: some View {
         VStack(spacing: 10) {
+            if isToday { FocusModeCard() }
             ForEach(Array(store.habits.enumerated()), id: \.element.id) { i, habit in
                 HabitRow(
                     habit: habit, day: dayKey,

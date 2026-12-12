@@ -403,6 +403,22 @@ final class HabitStore {
         syncDiary()
     }
 
+    /// Archivar varios de una vez (el modo foco): un solo deshacer los
+    /// devuelve todos.
+    func archive(_ ids: [String]) {
+        let antes = document
+        var cambió = false
+        for id in ids {
+            guard let i = index(of: id), !document.habits[i].isArchived else { continue }
+            document.habits[i].archived = true
+            cambió = true
+        }
+        guard cambió else { return }
+        commit()
+        registerUndo(ids.count == 1 ? "Archivar hábito" : "Archivar hábitos", restoring: antes)
+        syncDiary()
+    }
+
     /// Cambia nombre, ícono, color, eje o tipo. El historial y los campos que
     /// la nativa no conoce no se tocan: editar nunca borra nada.
     func update(_ edited: Habit) {

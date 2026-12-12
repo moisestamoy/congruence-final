@@ -9,6 +9,7 @@ struct RootView: View {
     @State private var isLoggingIn = false
     /// El deshacer de la ventana: los stores anotan acá sus cambios.
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.colorScheme) private var scheme
     /// El teclado del teléfono está arriba: la barra de abajo se esconde
     /// detrás de él en vez de subir con él y robar media pantalla.
     @State private var keyboardUp = false
@@ -17,6 +18,8 @@ struct RootView: View {
     @State private var plusTicks: [AppSection: Int] = [:]
     /// Las secciones ya abiertas, que quedan armadas detrás.
     @State private var visited: Set<AppSection> = []
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.system.rawValue
+    private var framed: Bool { themeRaw == AppTheme.framed.rawValue }
 
     private var section: Binding<AppSection> {
         Binding(
@@ -34,12 +37,26 @@ struct RootView: View {
                 if compact {
                     // En el teléfono la navegación va abajo, bajo el pulgar.
                     content
+                        .background(framed ? AppTheme.cardColor.ignoresSafeArea() : nil)
+                        .environment(\.colorScheme, framed ? .light : scheme)
                         .safeAreaInset(edge: .bottom, spacing: 0) {
                             if !keyboardUp {
                                 PhoneTabBar(selection: section, onLogin: { isLoggingIn = true },
                                             onPlus: { plusTicks[section.wrappedValue, default: 0] += 1 })
                             }
                         }
+                } else if framed {
+                    // Marco negro: la barra en oscuro y el contenido en una
+                    // tarjeta blanca, separada del borde como una hoja.
+                    HStack(spacing: 0) {
+                        Sidebar(selection: section, onLogin: { isLoggingIn = true })
+                        content
+                            .background(AppTheme.cardColor)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .environment(\.colorScheme, .light)
+                            .padding(.trailing, 10)
+                            .padding(.bottom, 10)
+                    }
                 } else {
                     HStack(spacing: 0) {
                         Sidebar(selection: section, onLogin: { isLoggingIn = true })
