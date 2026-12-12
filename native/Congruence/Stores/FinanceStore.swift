@@ -571,6 +571,14 @@ final class FinanceStore {
         commit()
     }
 
+    /// A qué pilar va una categoría; `nil` la deja en lo básico.
+    func setCategoryPillar(_ category: String, _ pillar: PillarId?) {
+        var m = document.categoryPillars
+        m[financeLabel(category)] = pillar?.rawValue ?? FinanceEngine.noPillar
+        document.categoryPillars = m
+        commit()
+    }
+
     func setCategoryBudget(_ category: String, _ amount: Double) {
         guard amount >= 0 else { return }
         var budgets = document.categoryBudgets

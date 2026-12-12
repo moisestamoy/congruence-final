@@ -23,6 +23,8 @@ struct FinancesView: View {
     @AppStorage(FinanceReminder.addNowKey) private var addNow = false
     /// El día para el que "Sí, anotar" abrió un gasto.
     @State private var addingOn: String?
+    /// Los "¿Y si…?" de la planilla: no se guardan.
+    @State private var scenarios: [FinanceEngine.Scenario] = []
 
     init() {
         let c = FinanceEngine.calendar.dateComponents([.year, .month], from: Date())
@@ -34,6 +36,9 @@ struct FinancesView: View {
 
     var body: some View {
         let months = FinanceEngine.months(from: viewYear, viewMonth, horizon: horizon, doc: doc)
+        let simulados = scenarios.isEmpty ? months
+            : FinanceEngine.months(from: viewYear, viewMonth, horizon: horizon,
+                                   doc: FinanceEngine.applying(scenarios, to: doc))
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -46,9 +51,13 @@ struct FinancesView: View {
                                onOpenGoals: { showingGoals = true })
                     .padding(.vertical, 4)
                 controlBar
+                ScenarioBar(scenarios: $scenarios,
+                            impact: scenarios.isEmpty ? nil
+                                : FinanceEngine.scenarioImpact(before: months, after: simulados),
+                            doc: doc)
 
                 LazyVGrid(columns: grid(560), spacing: 22) {
-                    ForEach(months) { month in
+                    ForEach(simulados) { month in
                         MonthTable(month: month, doc: doc,
                                    onOpenDay: { dayDetails = $0 },
                                    onSetDaily: { dia, valor in
@@ -74,6 +83,7 @@ struct FinancesView: View {
                         }
                         .padding(.top, 12)
                     }
+                    insights(primero)
                 }
             }
             .padding(isCompact ? 16 : 28)
@@ -214,6 +224,40 @@ struct FinancesView: View {
     }
 
     // MARK: - Barra de control
+
+    /// Debajo: lo que se repite, la semana y el colchón, el calendario de
+    /// pagos, los pilares y el ánimo.
+    @ViewBuilder
+    private func insights(_ mes: MonthProjection) -> some View {
+        let izquierda1 = FinanceRepeats(doc: doc)
+        let derecha1 = FinanceWeekPanel(doc: doc)
+        let izquierda2 = PaymentCalendarView(year: mes.year, month: mes.month, doc: doc)
+        let derecha2 = VStack(alignment: .leading, spacing: 0) {
+            FinancePillars(month: mes, doc: doc)
+            FinanceMood(doc: doc).padding(.top, 12)
+        }
+        if isCompact {
+            VStack(alignment: .leading, spacing: 40) {
+                derecha1
+                izquierda1
+                izquierda2
+                derecha2
+            }
+            .padding(.top, 28)
+        } else {
+            VStack(alignment: .leading, spacing: 48) {
+                HStack(alignment: .top, spacing: 56) {
+                    izquierda1.frame(maxWidth: .infinity)
+                    derecha1.frame(maxWidth: .infinity)
+                }
+                HStack(alignment: .top, spacing: 56) {
+                    izquierda2.frame(maxWidth: .infinity)
+                    derecha2.frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.top, 36)
+        }
+    }
 
     @ViewBuilder
     private var controlBar: some View {

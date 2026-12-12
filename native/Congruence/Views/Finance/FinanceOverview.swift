@@ -211,13 +211,6 @@ struct FinanceFigures: View {
 // MARK: - En qué se va el mes
 
 /// "🍔 comida fuera" → "Comida fuera": sin el emoji y con mayúscula inicial.
-func financeLabel(_ s: String) -> String {
-    let sinEmoji = String(s.unicodeScalars.drop { !($0.properties.isAlphabetic || $0.properties.numericType != nil) })
-        .trimmingCharacters(in: .whitespaces)
-    let base = sinEmoji.isEmpty ? s : sinEmoji
-    let limpio = base == base.uppercased() && base.count > 3 ? base.lowercased() : base
-    return limpio.prefix(1).uppercased() + limpio.dropFirst()
-}
 
 struct FinanceSpending: View {
     let month: MonthProjection
@@ -493,7 +486,7 @@ struct FinanceComing: View {
 
 // MARK: - Piezas comunes
 
-private struct OverviewHeader: View {
+struct OverviewHeader: View {
     let title: String
     let trailing: Text
 
@@ -512,7 +505,7 @@ private struct OverviewHeader: View {
 }
 
 /// Una barra fina de avance; con `marker`, una raya donde deberías ir.
-private struct PaceBar: View {
+struct PaceBar: View {
     let value: Double
     var marker: Double? = nil
     var height: CGFloat = 6

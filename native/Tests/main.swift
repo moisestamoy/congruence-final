@@ -749,6 +749,116 @@ do {
     check(v.first?.pending == true && v.first?.isIncome == true, "la comisión, por cobrar")
 }
 
+// MARK: Lo que Finanzas saca de tus gastos
+seccion("Hormiga, suscripciones, colchón, semana, ánimo, pilares, ¿y si…?, calendario")
+do {
+    var doc = FinancesDocument.empty
+    var cfg = doc.config
+    cfg.raw["cycleStartYearMonth"] = .string("2026-11")
+    cfg.raw["monthlyFixedBudget"] = .number(1550)
+    cfg.initialBalance = 5000
+    doc.config = cfg
+    doc.events = [
+        FinancialEvent(id: "spo", date: "2026-11-20", type: .expense, amount: 10.99, category: "Suscripciones",
+                       isRecurring: true, note: "spotify"),
+        FinancialEvent(id: "alq", date: "2026-11-01", type: .expense, amount: 450, category: "🏠 Vivienda",
+                       isRecurring: true, note: "alquiler")
+    ]
+    func g(_ d: String, _ m: Double, _ c: String, _ n: String? = nil) -> DailyRealExpense {
+        DailyRealExpense(date: d, amount: m, category: c, note: n)
+    }
+    doc.realExpenses = [
+        g("2026-12-01", 3.5, "🍔 Comida", "café"), g("2026-12-03", 3.2, "🍔 Comida", "Café · ARS 5.000"),
+        g("2026-12-05", 3.5, "🍔 Comida", "CAFÉ"), g("2026-12-09", 3.5, "🍔 Comida", "cafe"),
+        g("2026-12-02", 40, "🍔 Comida fuera", "Club House"), g("2026-11-15", 41, "🍔 Comida fuera", "club house"),
+        g("2026-12-04", 39.8, "🍔 Comida fuera", "club house"),
+        g("2026-10-05", 12.99, "📦 Otros", "Netflix"), g("2026-11-05", 12.99, "📦 Otros", "netflix"),
+        g("2026-12-05", 12.99, "📦 Otros", "Netflix"),
+        g("2026-12-08", 60, "🏋️ Gimnasio"), g("2026-12-09", 30, "📚 Libros"),
+        g("2026-12-10", 25, "🍔 Comida")
+    ]
+    let hoy = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12))!
+
+    let h = FinanceEngine.smallRepeats(doc: doc, now: hoy)
+    check(h.first?.label == "Café" && h.first?.count == 4, "el café, cuatro veces, con o sin tilde ni ARS (salió \(h.map { ($0.label, $0.count) }))")
+    check(abs((h.first?.total ?? 0) - 13.7) < 0.01, "el café suma 13,70")
+    check(!h.contains { $0.key == "club house" }, "lo de 40 no es hormiga")
+
+    let s = FinanceEngine.subscriptions(doc: doc, now: hoy)
+    check(s.first { $0.id == "spo" }?.next == "2026-12-20" && s.first { $0.id == "spo" }?.isFixed == true,
+          "spotify fijo, próximo cobro el 20")
+    check(s.contains { $0.label == "Netflix" && !$0.isFixed && $0.next == "2027-01-05" },
+          "netflix sale de los gastos, próximo el 5 ene (salió \(s.map { ($0.label, $0.next) }))")
+    check(!s.contains { $0.label.lowercased() == "club house" }, "un restaurante repetido no es suscripción")
+    check(!s.contains { $0.id == "alq" }, "el alquiler no es suscripción")
+
+    let c = FinanceEngine.cushion(doc: doc, now: hoy)
+    check(abs((c?.monthlyCost ?? 0) - (1550 + 450 + 10.99)) < 0.01, "un mes de vida: día a día más fijos")
+    check((c?.months ?? 0) > 0 && (c?.until ?? "") > "2026-12-11", "el colchón cubre algo y llega a una fecha")
+
+    let w = FinanceEngine.weekReview(doc: doc, now: hoy)
+    check(w?.start == "2026-11-30" && w?.end == "2026-12-06" && w?.isCurrent == false,
+          "un viernes, la semana que terminó (salió \(String(describing: w?.start)))")
+    let domingo = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 20))!
+    let wd = FinanceEngine.weekReview(doc: doc, now: domingo)
+    check(wd?.start == "2026-12-07" && wd?.isCurrent == true, "el domingo, la semana en curso")
+    check(wd?.unrecorded == ["2026-12-07", "2026-12-11", "2026-12-12"], "días sin anotar de la semana (salió \(wd?.unrecorded ?? []))")
+    check(wd?.action.hasPrefix("Anota o cierra") == true, "la acción: cerrar los días sin anotar")
+
+    var rec: [String: Double] = [:], hab: [String: Int] = [:]
+    var conDias = doc
+    var lista = conDias.realExpenses
+    for d in 1...10 {
+        let k = String(format: "2026-11-%02d", d + 20)
+        lista.append(g(k, d <= 5 ? 20 : 60, "📦 Otros"))
+        rec[k] = d <= 5 ? 80 : 20
+        hab[k] = d <= 5 ? 90 : 30
+    }
+    conDias.realExpenses = lista
+    let m = FinanceEngine.moodSpending(doc: conDias, recovery: rec, congruence: hab, now: hoy)
+    check(m.count == 2 && abs((m.first?.good ?? 0) - 20) < 0.01 && abs((m.first?.bad ?? 0) - 60) < 0.01,
+          "en verde 20 de media, en rojo 60 (salió \(m.map { ($0.good, $0.bad) }))")
+    check(FinanceEngine.moodSpending(doc: doc, recovery: [:], congruence: [:], now: hoy).isEmpty, "sin datos, nada")
+
+    check(FinanceEngine.guessPillar("🏋️ Gimnasio") == .fisico, "gimnasio → físico")
+    check(FinanceEngine.guessPillar("🍔 Comida fuera") == .social, "comida fuera → social")
+    check(FinanceEngine.guessPillar("Prestamo berni") == .financiero, "préstamo → financiero")
+    check(FinanceEngine.guessPillar("🛒 Supermercado") == nil, "súper → lo básico")
+    var elegido = doc
+    elegido.categoryPillars = ["Gimnasio": FinanceEngine.noPillar, "Comida": "mental"]
+    check(FinanceEngine.pillar(for: "🏋️ Gimnasio", doc: elegido) == nil, "lo elegido manda sobre lo adivinado")
+    check(FinanceEngine.pillar(for: "🍔 Comida", doc: elegido) == .mental, "y se elige por nombre sin emoji")
+    let mes = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: doc, today: hoy)[0]
+    let ps = FinanceEngine.pillarSpending(month: mes, doc: doc, today: "2026-12-11")
+    check(abs(ps.reduce(0) { $0 + $1.share } - 1) < 0.001, "los pilares suman el 100 %")
+    check(ps.contains { $0.pillar == .fisico && abs($0.total - 60) < 0.01 }, "físico: el gimnasio")
+
+    func esc(_ t: String) -> FinanceEngine.Scenario? { FinanceEngine.parseScenario(t, now: hoy) }
+    let moto = esc("moto 500 el 20")
+    check(moto?.label == "Moto" && moto?.amount == 500 && moto?.date == "2026-12-20" && moto?.isIncome == false,
+          "moto 500 el 20 (salió \(String(describing: moto)))")
+    check(esc("+300 el 5")?.date == "2027-01-05" && esc("+300 el 5")?.isIncome == true, "un día que pasó es del mes que viene")
+    check(esc("netflix 13 cada mes")?.monthly == true && esc("netflix 13 cada mes")?.date == "2026-12-11", "cada mes, desde hoy")
+    check(esc("viaje 900 3/1")?.date == "2027-01-03", "3/1 es el 3 de enero que viene")
+    check(esc("curso 200 15 ene")?.date == "2027-01-15" && esc("curso 200 15 ene")?.label == "Curso", "15 ene")
+    check(esc("cena 80,5 mañana")?.amount == 80.5 && esc("cena 80,5 mañana")?.date == "2026-12-12", "mañana y coma decimal")
+    check(esc("moto") == nil, "sin monto no hay escenario")
+    let sim = FinanceEngine.applying([esc("moto 5000 el 20")!], to: doc)
+    let antes = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: doc, today: hoy)
+    let despues = FinanceEngine.months(from: 2026, 12, horizon: 1, doc: sim, today: hoy)
+    let imp = FinanceEngine.scenarioImpact(before: antes, after: despues, today: "2026-12-11")
+    check(abs((imp?.lowBefore.balance ?? 0) - (imp?.lowAfter.balance ?? 0) - 5000) < 0.01, "la moto baja el mínimo en 5000")
+    check(imp?.firstNegative == "2026-12-20", "y te deja en negativo el 20 (salió \(String(describing: imp?.firstNegative)))")
+    check(doc.events.count == 2, "simular no toca el documento")
+
+    let cal = FinanceEngine.paymentCalendar(year: 2026, month: 12, doc: doc, today: "2026-12-11")
+    check(cal.count == 31 && cal[19].items.first?.label == "Spotify", "spotify el 20 en el calendario")
+    check(cal[0].out == 450, "el alquiler el 1")
+    check(cal[9].items.isEmpty, "lo ya pasado del día a día no sale")
+    let semanas = FinanceEngine.paymentWeeks(cal)
+    check(semanas.first?.out == 450 && semanas.count == 5, "semanas del mes con lo que sale (salió \(semanas.map(\.out)))")
+}
+
 // MARK: Avisos de presupuesto
 seccion("Avisos de presupuesto")
 do {
