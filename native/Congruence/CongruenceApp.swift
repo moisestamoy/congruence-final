@@ -163,6 +163,9 @@ struct CongruenceApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1280, height: 820)
+        // Una barra de título baja y sin el nombre: sólo los semáforos y el
+        // botón de la barra lateral.
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .windowResizability(.contentMinSize)
         #endif
 
