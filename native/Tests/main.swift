@@ -799,6 +799,7 @@ do {
     let w = FinanceEngine.weekReview(doc: doc, now: hoy)
     check(w?.start == "2026-11-30" && w?.end == "2026-12-06" && w?.isCurrent == false,
           "un viernes, la semana que terminó (salió \(String(describing: w?.start)))")
+    check(w?.plan == 52 + 6 * 50, "el plan de la semana: el diario de cada día (salió \(w?.plan ?? 0))")
     let domingo = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 20))!
     let wd = FinanceEngine.weekReview(doc: doc, now: domingo)
     check(wd?.start == "2026-12-07" && wd?.isCurrent == true, "el domingo, la semana en curso")

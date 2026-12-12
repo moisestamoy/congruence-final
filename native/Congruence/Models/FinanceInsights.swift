@@ -233,8 +233,12 @@ extension FinanceEngine {
         guard !dias.isEmpty, !meses.allSatisfy(\.beforeStart) else { return nil }
 
         let gastado = dias.reduce(0) { $0 + $1.realExpense }
-        let plan = dias.reduce(0) { $0 + $1.plannedExpense }
         let prep = prepared(doc)
+        // El plan es el diario del presupuesto para cada día del ciclo, aunque
+        // ese día tenga un ajuste propio (un día cerrado sin gastos cuenta igual).
+        let enCiclo = Set(meses.filter { !$0.beforeStart }.flatMap(\.days).map(\.date))
+        let plan = dias.filter { enCiclo.contains($0.date) }
+            .reduce(0) { $0 + dailyBudget(doc: doc, on: $1.date).rounded(.up) }
         let sinAnotar = dias.filter { $0.date < hoy && $0.realExpense == 0 && $0.plannedExpense > 0
             && prep.overrideByDate[$0.date] == nil }.map(\.date)
 
