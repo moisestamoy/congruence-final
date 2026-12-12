@@ -20,6 +20,8 @@ struct RootView: View {
     @State private var visited: Set<AppSection> = []
     @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.system.rawValue
     private var framed: Bool { themeRaw == AppTheme.framed.rawValue }
+    /// La barra lateral cerrada, con el botón de arriba o ⌃⌘S. Se recuerda.
+    @AppStorage("sidebar.hidden") private var sidebarHidden = false
 
     private var section: Binding<AppSection> {
         Binding(
@@ -49,19 +51,22 @@ struct RootView: View {
                     // Marco negro: la barra en oscuro y el contenido en una
                     // tarjeta blanca, separada del borde como una hoja.
                     HStack(spacing: 0) {
-                        Sidebar(selection: section, onLogin: { isLoggingIn = true })
+                        sidebar
                         content
                             .background(AppTheme.cardColor)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .environment(\.colorScheme, .light)
+                            .padding(.leading, sidebarHidden ? 10 : 0)
                             .padding(.trailing, 10)
                             .padding(.bottom, 10)
                     }
+                    .toolbar { sidebarToggle }
                 } else {
                     HStack(spacing: 0) {
-                        Sidebar(selection: section, onLogin: { isLoggingIn = true })
+                        sidebar
                         content
                     }
+                    .toolbar { sidebarToggle }
                 }
             }
             .environment(\.isCompact, compact)
@@ -87,6 +92,28 @@ struct RootView: View {
             if Compact.debugPhone { PhoneWindow.shrink() } else { PhoneWindow.restoreIfShrunk() }
         }
         #endif
+    }
+
+    @ViewBuilder
+    private var sidebar: some View {
+        if !sidebarHidden {
+            Sidebar(selection: section, onLogin: { isLoggingIn = true })
+                .transition(.move(edge: .leading).combined(with: .opacity))
+        }
+    }
+
+    /// El botón de abrir y cerrar la barra, arriba junto a los semáforos.
+    private var sidebarToggle: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) { sidebarHidden.toggle() }
+            } label: {
+                Image(systemName: "sidebar.left")
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
+            .help(sidebarHidden ? "Mostrar barra lateral (⌃⌘S)" : "Ocultar barra lateral (⌃⌘S)")
+            .accessibilityLabel(sidebarHidden ? "Mostrar barra lateral" : "Ocultar barra lateral")
+        }
     }
 
     private func isCompact(width: CGFloat) -> Bool {
