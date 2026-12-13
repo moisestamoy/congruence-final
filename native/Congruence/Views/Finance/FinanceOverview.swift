@@ -423,7 +423,7 @@ struct FinanceComing: View {
             if let mes = FinanceEngine.months(from: FinanceEngine.calendar.component(.year, from: Date()),
                                               FinanceEngine.calendar.component(.month, from: Date()),
                                               horizon: 1, doc: doc).first, !mes.beforeStart {
-                BalanceChart(month: mes)
+                BalanceChart(month: mes, doc: doc)
                     .padding(.top, 16).padding(.bottom, 6)
             }
             if lista.isEmpty {

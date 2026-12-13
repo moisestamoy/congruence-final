@@ -453,9 +453,13 @@ struct FinancePillars: View {
     @State private var open: String?
 
     var body: some View {
-        let lista = FinanceEngine.pillarSpending(month: month, doc: doc)
         let marcados = Set(PillarId.allCases.filter { pillars.pillar($0).enFoco })
         let enFoco = marcados.count == PillarId.allCases.count ? [] : marcados
+        let gastado = FinanceEngine.pillarSpending(month: month, doc: doc)
+        // Un pilar en foco sin gasto también sale, con su 0 %.
+        let lista = gastado.isEmpty ? [] : gastado + PillarId.allCases
+            .filter { pil in enFoco.contains(pil) && !gastado.contains { $0.pillar == pil } }
+            .map { FinanceEngine.PillarSpend(pillar: $0, total: 0, share: 0, categories: []) }
 
         VStack(alignment: .leading, spacing: 0) {
             OverviewHeader(title: "Por pilar",
@@ -522,11 +526,6 @@ struct FinancePillars: View {
                 .frame(maxWidth: .infinity)
             }
             .padding(.top, lista.isEmpty ? 0 : 14)
-            if let aviso = warning(lista, enFoco: enFoco) {
-                Text(aviso).font(.system(size: 13)).foregroundStyle(Palette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 12)
-            }
         }
     }
 

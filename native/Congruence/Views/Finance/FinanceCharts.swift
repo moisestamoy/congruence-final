@@ -65,11 +65,11 @@ struct SpendPaceChart: View {
             ForEach(gastado) { p in
                 AreaMark(x: .value("Día", p.date), y: .value("Gastado", p.value))
                     .foregroundStyle((pasado ? FinPalette.expense : Palette.accent).opacity(0.10))
-                    .interpolationMethod(.monotone)
+                    .interpolationMethod(.stepEnd)
                 LineMark(x: .value("Día", p.date), y: .value("Gastado", p.value), series: .value("Serie", "Gastado"))
                     .foregroundStyle(pasado ? FinPalette.expense : Palette.accent)
                     .lineStyle(StrokeStyle(lineWidth: 2))
-                    .interpolationMethod(.monotone)
+                    .interpolationMethod(.stepEnd)
             }
             if let ultimo = gastado.last {
                 PointMark(x: .value("Día", ultimo.date), y: .value("Gastado", ultimo.value))
@@ -86,32 +86,47 @@ struct SpendPaceChart: View {
 
 // MARK: - El saldo del mes
 
-/// La planilla del mes como una línea: dónde baja, dónde sube y si toca cero.
+/// La planilla del mes como una línea: dónde baja, dónde sube y si toca
+/// cero. La punteada es el mismo mes sin lo que falta cobrar.
 struct BalanceChart: View {
     let month: MonthProjection
+    let doc: FinancesDocument
 
-    private struct P: Identifiable { let date: Date; let value: Double; var id: Date { date } }
+    private struct P: Identifiable { let date: Date; let value: Double; let safe: Double; var id: Date { date } }
 
     var body: some View {
-        let puntos = month.days.map { P(date: FinDate.date($0.date), value: $0.balance) }
+        let pendientes = FinanceEngine.pendingIncome(doc: doc)
+        let puntos = month.days.map { d in
+            let falta = pendientes.filter { $0.date <= d.date }.reduce(0) { $0 + $1.event.amount }
+            return P(date: FinDate.date(d.date), value: d.balance, safe: d.balance - falta)
+        }
+        let hayPendiente = puntos.contains { abs($0.value - $0.safe) > 0.5 }
+        let valores = puntos.map(\.value) + (hayPendiente ? puntos.map(\.safe) : [])
+        let bajo = min(valores.min() ?? 0, 0)
+        let alto = max(valores.max() ?? 0, 0)
+        let margen = max((alto - bajo) * 0.12, 50)
         let hoy = FinDate.date(FinDate.todayKey())
         let minimo = puntos.min { $0.value < $1.value }
         let tocaCero = (minimo?.value ?? 0) < 0
 
         Chart {
-            if tocaCero {
-                RuleMark(y: .value("Cero", 0))
-                    .foregroundStyle(FinPalette.expense.opacity(0.5))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
-            }
+            RuleMark(y: .value("Cero", 0))
+                .foregroundStyle(Palette.hairline)
+                .lineStyle(StrokeStyle(lineWidth: 1))
             ForEach(puntos) { p in
-                AreaMark(x: .value("Día", p.date), y: .value("Saldo", p.value))
+                AreaMark(x: .value("Día", p.date), yStart: .value("Base", 0), yEnd: .value("Saldo", p.value))
                     .foregroundStyle(Palette.text.opacity(0.06))
                     .interpolationMethod(.stepEnd)
-                LineMark(x: .value("Día", p.date), y: .value("Saldo", p.value))
+                LineMark(x: .value("Día", p.date), y: .value("Saldo", p.value), series: .value("Serie", "Si cobras"))
                     .foregroundStyle(Palette.textMuted)
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
                     .interpolationMethod(.stepEnd)
+                if hayPendiente {
+                    LineMark(x: .value("Día", p.date), y: .value("Saldo", p.safe), series: .value("Serie", "Si no cobras"))
+                        .foregroundStyle(FinPalette.expense.opacity(0.8))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .interpolationMethod(.stepEnd)
+                }
             }
             if month.days.contains(where: { FinDate.date($0.date) == hoy }) {
                 RuleMark(x: .value("Hoy", hoy))
@@ -122,15 +137,17 @@ struct BalanceChart: View {
                 PointMark(x: .value("Día", minimo.date), y: .value("Saldo", minimo.value))
                     .foregroundStyle(tocaCero ? FinPalette.expense : Palette.text)
                     .symbolSize(28)
-                    .annotation(position: .bottom, spacing: 4) {
-                        Text(compact(minimo.value))
+                    .annotation(position: .top, spacing: 4) {
+                        Text(Money.format(minimo.value.rounded(), doc: doc))
                             .font(.system(size: 10, weight: .medium)).monospacedDigit()
                             .foregroundStyle(tocaCero ? FinPalette.expense : Palette.textMuted)
                     }
             }
         }
+        .chartYScale(domain: (bajo - margen)...(alto + margen))
+        .chartLegend(.hidden)
         .quietAxes()
-        .frame(height: 130)
+        .frame(height: 140)
     }
 }
 
@@ -160,22 +177,16 @@ struct WeekBarsChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day)) { _ in
-                AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
-                    .font(.system(size: 10)).foregroundStyle(Palette.textFaint)
-            }
-        }
-        .environment(\.locale, Locale(identifier: "es_ES"))
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
-                AxisGridLine().foregroundStyle(Palette.hairlineFaint)
-                AxisValueLabel {
-                    if let d = v.as(Double.self) {
-                        Text(compact(d)).font(.system(size: 10)).foregroundStyle(Palette.textFaint)
+            AxisMarks(values: .stride(by: .day)) { v in
+                AxisValueLabel(centered: true) {
+                    if let d = v.as(Date.self) {
+                        Text(["D", "L", "M", "X", "J", "V", "S"][FinanceEngine.calendar.component(.weekday, from: d) - 1])
+                            .font(.system(size: 10)).foregroundStyle(Palette.textFaint)
                     }
                 }
             }
         }
+        .chartYAxis(.hidden)
         .frame(height: 110)
     }
 }
@@ -187,7 +198,9 @@ struct BankSplitBar: View {
     let banks: [(name: String, value: Double)]
     let doc: FinancesDocument
 
-    private static let tones: [Double] = [1.0, 0.55, 0.3, 0.18]
+    private static func tone(_ i: Int) -> Color {
+        [Palette.accent, Palette.accent.opacity(0.45), Palette.textMuted, Palette.textFaint][min(i, 3)]
+    }
 
     var body: some View {
         let positivos = banks.filter { $0.value > 0 }
@@ -198,19 +211,19 @@ struct BankSplitBar: View {
                     HStack(spacing: 2) {
                         ForEach(positivos.indices, id: \.self) { i in
                             Rectangle()
-                                .fill(i == 0 ? Palette.accent : Palette.text.opacity(Self.tones[min(i, 3)] * 0.5))
+                                .fill(Self.tone(i))
                                 .frame(width: max(3, (g.size.width - CGFloat(positivos.count - 1) * 2)
                                                   * positivos[i].value / total))
                         }
                     }
                     .clipShape(Capsule())
                 }
-                .frame(height: 8)
+                .frame(height: 10)
                 HStack(spacing: 14) {
                     ForEach(positivos.indices, id: \.self) { i in
                         HStack(spacing: 5) {
                             Circle()
-                                .fill(i == 0 ? Palette.accent : Palette.text.opacity(Self.tones[min(i, 3)] * 0.5))
+                                .fill(Self.tone(i))
                                 .frame(width: 6, height: 6)
                             Text("\(positivos[i].name) \(Int((positivos[i].value / total * 100).rounded())) %")
                                 .font(.system(size: 11)).foregroundStyle(Palette.textMuted).lineLimit(1)
@@ -229,15 +242,17 @@ struct PillarDonut: View {
     let focus: Set<PillarId>
     let doc: FinancesDocument
 
+    /// Lo básico en gris; cada pilar, un tono del acento.
     static func color(_ i: Int, _ p: FinanceEngine.PillarSpend, focus: Set<PillarId>) -> Color {
-        if let pil = p.pillar, focus.contains(pil) { return Palette.accent }
-        return Palette.text.opacity([0.55, 0.32, 0.2, 0.13, 0.09, 0.06][min(i, 5)])
+        guard let pil = p.pillar else { return Palette.text.opacity(0.22) }
+        let orden = PillarId.allCases.firstIndex(of: pil) ?? 0
+        return Palette.accent.opacity([1.0, 0.75, 0.55, 0.4, 0.28][orden % 5])
     }
 
     var body: some View {
         let total = items.reduce(0) { $0 + $1.total }
         Chart {
-            ForEach(Array(items.enumerated()), id: \.element.id) { i, p in
+            ForEach(Array(items.filter { $0.total > 0 }.enumerated()), id: \.element.id) { i, p in
                 SectorMark(angle: .value("Gasto", p.total), innerRadius: .ratio(0.72), angularInset: 1.5)
                     .foregroundStyle(Self.color(i, p, focus: focus))
                     .cornerRadius(2)
