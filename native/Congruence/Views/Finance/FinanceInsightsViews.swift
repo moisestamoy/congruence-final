@@ -599,7 +599,7 @@ struct PaymentCalendarView: View {
                     .foregroundStyle(isToday ? Palette.accent : Palette.textFaint)
                 if d.out > 0 {
                     Text(Money.format(d.out.rounded(), doc: doc))
-                        .font(.system(size: 12)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                        .font(.system(size: 13)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(todoPagado ? Palette.textFaint : Palette.text)
                 }
                 if d.income > 0 {
@@ -678,6 +678,7 @@ struct FinanceBanks: View {
             ForEach(bancos) { b in
                 HStack(alignment: .firstTextBaseline, spacing: 20) {
                     Text(b.name).font(.system(size: 14)).foregroundStyle(Palette.text).lineLimit(1)
+                        .layoutPriority(1)
                     Spacer(minLength: 8)
                     Text(money(b.balance, doc))
                         .font(.system(size: 14)).monospacedDigit()
@@ -747,6 +748,7 @@ struct FinanceBanks: View {
                             .padding(.horizontal, 16)
                             .frame(width: fieldWidth, height: 30)
                             .background(escrito ? Palette.accent : Palette.fill(0.05), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(escrito ? .clear : Palette.hairline, lineWidth: 1))
                     }
                     .buttonStyle(.pressable)
                     .disabled(!escrito)

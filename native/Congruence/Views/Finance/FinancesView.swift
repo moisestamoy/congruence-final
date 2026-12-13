@@ -68,21 +68,6 @@ struct FinancesView: View {
                 }
 
                 if let primero = months.first {
-                    if isCompact {
-                        VStack(alignment: .leading, spacing: 40) {
-                            FinanceSpending(month: primero, doc: doc)
-                            FinanceComing(doc: doc)
-                        }
-                        .padding(.top, 12)
-                    } else {
-                        HStack(alignment: .top, spacing: 56) {
-                            FinanceSpending(month: primero, doc: doc)
-                                .frame(maxWidth: .infinity)
-                            FinanceComing(doc: doc)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .padding(.top, 12)
-                    }
                     insights(primero)
                 }
             }
@@ -229,6 +214,8 @@ struct FinancesView: View {
     /// pagos, los pilares y el ánimo.
     @ViewBuilder
     private func insights(_ mes: MonthProjection) -> some View {
+        let gasto = FinanceSpending(month: mes, doc: doc)
+        let viene = FinanceComing(doc: doc)
         let bancos = FinanceBanks(doc: doc, onEditAccounts: { editingAccounts = true })
         let semana = FinanceWeekPanel(doc: doc)
         let colchon = FinanceCushionPanel(doc: doc)
@@ -238,6 +225,8 @@ struct FinancesView: View {
         let animo = FinanceMood(doc: doc)
         if isCompact {
             VStack(alignment: .leading, spacing: 40) {
+                gasto
+                viene
                 bancos
                 semana
                 colchon
@@ -246,18 +235,20 @@ struct FinancesView: View {
                 pilares
                 animo
             }
-            .padding(.top, 28)
+            .padding(.top, 12)
         } else {
             // Dos columnas que se apilan solas: una sección corta no deja un
             // hueco al lado de una larga.
             HStack(alignment: .top, spacing: 56) {
                 VStack(alignment: .leading, spacing: 44) {
+                    gasto
                     bancos
                     repite
                     pilares
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 VStack(alignment: .leading, spacing: 44) {
+                    viene
                     semana
                     colchon
                     pagos
@@ -265,7 +256,7 @@ struct FinancesView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .padding(.top, 36)
+            .padding(.top, 12)
         }
     }
 
