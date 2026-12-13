@@ -291,10 +291,11 @@ struct BodyView: View {
                 HStack(spacing: 14) {
                     ForEach([14, 30, 90], id: \.self) { n in
                         FilterLabel(text: "\(n) días", isSelected: range == n, tint: Palette.accent) {
-                            withAnimation(.smooth(duration: 0.3)) { range = n }
+                            range = n
                         }
                     }
                 }
+                .selectionGroup()
             }
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline, spacing: 18) {

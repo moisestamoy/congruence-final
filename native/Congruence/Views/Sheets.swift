@@ -183,6 +183,7 @@ struct HabitEditorSheet: View {
                                  fillsWidth: true) { axis = option }
                         }
                     }
+                    .selectionGroup()
                 }
 
                 section("Pilar") {
@@ -197,6 +198,7 @@ struct HabitEditorSheet: View {
                                      tint: tint, fillsWidth: true) { pillar = option }
                             }
                         }
+                        .selectionGroup()
                         if pillar != nil {
                             Text("Es tu acción diaria por ese pilar. Se marca aquí, en Hábitos; en Pilares sólo se ve cómo va.")
                                 .font(.system(size: 10))
@@ -221,6 +223,7 @@ struct HabitEditorSheet: View {
                             }
                             Spacer()
                         }
+                        .selectionGroup()
 
                         if let target = weeklyTarget {
                             HStack(spacing: 6) {
@@ -231,6 +234,7 @@ struct HabitEditorSheet: View {
                                 }
                                 Spacer()
                             }
+                            .selectionGroup()
                             Text("Al llegar a \(target) esta semana queda tachado y deja de pedirse hasta el lunes.")
                                 .font(.system(size: 10))
                                 .foregroundStyle(Palette.textFaint)
@@ -259,6 +263,7 @@ struct HabitEditorSheet: View {
                         }
                         Spacer()
                     }
+                    .selectionGroup()
                     HStack(spacing: 8) {
                         Chip(label: "Con WHOOP", isSelected: whoopKind != nil, tint: tint) {
                             if whoopKind == nil { whoopKind = "sleep" }
@@ -274,6 +279,7 @@ struct HabitEditorSheet: View {
                             Chip(label: "Entrenamiento", isSelected: kind == "workout", tint: tint) { whoopKind = "workout" }
                             Spacer()
                         }
+                        .selectionGroup()
                         if kind == "sleep" {
                             HStack(spacing: 8) {
                                 Text("Dormir al menos").font(.system(size: 12)).foregroundStyle(Palette.textMuted)

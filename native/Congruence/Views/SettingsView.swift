@@ -319,10 +319,11 @@ struct SettingsView: View {
         HStack(spacing: 6) {
             ForEach(all, id: \.self) { o in
                 Chip(label: o[keyPath: label], isSelected: o == selected) {
-                    withAnimation(.smooth(duration: 0.25)) { pick(o) }
+                    pick(o)
                 }
             }
         }
+        .selectionGroup()
         .fixedSize()
     }
 

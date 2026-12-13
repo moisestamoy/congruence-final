@@ -220,6 +220,7 @@ struct PendingIncomeSheet: View {
                                 }
                             }
                         }
+                        .selectionGroup()
                     }
                     .scrollIndicators(.hidden)
                 }
@@ -357,6 +358,7 @@ struct TransactionSheet: View {
                             Chip(label: "Ingreso", isSelected: type == .income, tint: FinPalette.income,
                                  fillsWidth: true) { type = .income }
                         }
+                        .selectionGroup()
                     }
                     field("¿Cuándo?") {
                         DatePicker("", selection: $date, displayedComponents: .date)
@@ -389,6 +391,7 @@ struct TransactionSheet: View {
                             }
                         }
                     }
+                    .selectionGroup()
                 }
                 .frame(maxHeight: 150)
             }
@@ -403,6 +406,7 @@ struct TransactionSheet: View {
                             }
                             Chip(label: "Sin cuenta", isSelected: selectedAccount == nil, tint: tint) { account = nil }
                         }
+                        .selectionGroup()
                     }
                     .scrollIndicators(.hidden)
                 }

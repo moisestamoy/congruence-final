@@ -92,10 +92,11 @@ struct StatsView: View {
             HStack(spacing: 16) {
                 ForEach(StatsEngine.Period.allCases) { p in
                     FilterLabel(text: p.label, isSelected: period == p, tint: Palette.accent) {
-                        withAnimation(.smooth(duration: 0.25)) { periodRaw = p.rawValue }
+                        periodRaw = p.rawValue
                     }
                 }
             }
+            .selectionGroup()
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)

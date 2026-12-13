@@ -227,6 +227,8 @@ struct HabitRow: View {
                     .frame(width: 9, height: 1.5)
             }
         }
+        // Al marcarlo, el círculo se hincha y se asienta, como una gota.
+        .liquidPulse(isDone, amount: 1.2)
     }
 
     private var weekStrip: some View {

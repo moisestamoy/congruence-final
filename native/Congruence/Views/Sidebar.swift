@@ -96,7 +96,7 @@ struct Sidebar: View {
     private var settingsButton: some View {
         let isActive = selection == .settings
         return Button {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { selection = .settings }
+            withAnimation(LiquidMotion.slide) { selection = .settings }
         } label: {
             ZStack(alignment: .bottomTrailing) {
                 Image(systemName: "gearshape")
@@ -105,8 +105,7 @@ struct Sidebar: View {
                     .frame(width: 34, height: 32)
                     .background {
                         if isActive {
-                            RoundedRectangle(cornerRadius: Radius.control)
-                                .fill(Palette.accent.opacity(0.10))
+                            GlassLens(shape: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                                 .matchedGeometryEffect(id: "sección", in: nav)
                         }
                     }
@@ -137,19 +136,20 @@ struct Sidebar: View {
     private func navButton(_ section: AppSection) -> some View {
         let isActive = selection == section
         return Button {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { selection = section }
+            withAnimation(LiquidMotion.slide) { selection = section }
         } label: {
             Image(systemName: section.symbol)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(isActive ? Palette.accent : Palette.textFaint)
                 .symbolEffect(.bounce, value: isActive)
+                // Lo que queda bajo la lente se ve apenas más grande.
+                .scaleEffect(isActive ? 1.08 : 1)
                 .frame(width: 34, height: 32)
                 .background {
-                    // Un solo indicador que se desliza entre secciones, en
-                    // vez de apagarse en una y encenderse en otra.
+                    // Una sola lente de vidrio que se desliza entre
+                    // secciones, en vez de apagarse en una y encenderse en otra.
                     if isActive {
-                        RoundedRectangle(cornerRadius: Radius.control)
-                            .fill(Palette.accent.opacity(0.10))
+                        GlassLens(shape: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                             .matchedGeometryEffect(id: "sección", in: nav)
                     }
                 }

@@ -96,6 +96,8 @@ struct DrawnCheck: View {
         }
         .frame(width: size, height: size)
         .animation(.spring(response: 0.35, dampingFraction: 0.7), value: checked)
+        // Al marcarse se hincha y se asienta, como una gota que cae.
+        .liquidPulse(checked, amount: 1.22)
     }
 }
 
@@ -202,7 +204,7 @@ struct PressableButtonStyle: ButtonStyle {
                 .brightness(hovering && isEnabled ? 0.05 : 0)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
-                .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
+                .animation(.spring(response: 0.26, dampingFraction: 0.6), value: configuration.isPressed)
                 .animation(.easeOut(duration: 0.15), value: hovering)
                 .onHover { hovering = $0 }
         }

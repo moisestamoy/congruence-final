@@ -9,8 +9,13 @@ struct Chip: View {
     var fillsWidth = false
     let action: () -> Void
 
+    /// Si la fila tiene `selectionGroup()`, la lente se desliza entre chips.
+    @Environment(\.selectionNamespace) private var group
+
     var body: some View {
-        Button(action: action) {
+        Button {
+            withAnimation(LiquidMotion.slide) { action() }
+        } label: {
             Text(label)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(isSelected ? tint : Palette.textMuted)
@@ -18,19 +23,18 @@ struct Chip: View {
                 .padding(.horizontal, 12)
                 .frame(maxWidth: fillsWidth ? .infinity : nil)
                 .frame(height: 30)
-                .background(
-                    Capsule().fill(isSelected ? tint.opacity(0.12) : Palette.fill(0.03))
-                )
-                .overlay(
-                    Capsule().stroke(
-                        isSelected ? tint.opacity(0.45) : Palette.hairlineFaint,
-                        lineWidth: 1
-                    )
-                )
+                .background {
+                    if isSelected {
+                        GlassLens(shape: Capsule(), tint: tint, strength: 0.2)
+                            .matchedSelection("chip", in: group)
+                    } else {
+                        Capsule().fill(Palette.fill(0.03))
+                            .overlay(Capsule().stroke(Palette.hairlineFaint, lineWidth: 1))
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
-        .animation(.smooth(duration: 0.2), value: isSelected)
     }
 }
 

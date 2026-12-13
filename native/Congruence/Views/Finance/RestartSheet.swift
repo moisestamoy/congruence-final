@@ -150,6 +150,7 @@ struct RestartSheet: View {
                          isSelected: month == m, tint: accent, fillsWidth: true) { month = m }
                 }
             }
+            .selectionGroup()
             HStack(spacing: 6) {
                 // Sólo este año y el que viene: con cinco años en fila era
                 // fácil tocar el de al lado y empezar el ciclo un año tarde.
@@ -157,6 +158,7 @@ struct RestartSheet: View {
                     Chip(label: String(y), isSelected: year == y, tint: accent, fillsWidth: true) { year = y }
                 }
             }
+            .selectionGroup()
         }
     }
 

@@ -78,6 +78,7 @@ struct FreshStartSheet: View {
                                  isSelected: pick == i, fillsWidth: true) { pick = i }
                         }
                     }
+                    .selectionGroup()
                     Text("Todo se mide desde el 1 de \(startTitle). Los días anteriores no cuentan.")
                         .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                 }
@@ -110,6 +111,7 @@ struct FreshStartSheet: View {
                             Chip(label: c.label, isSelected: habitChoice == c, fillsWidth: true) { habitChoice = c }
                         }
                     }
+                    .selectionGroup()
                     Text(habitChoice.hint)
                         .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                         .fixedSize(horizontal: false, vertical: true)

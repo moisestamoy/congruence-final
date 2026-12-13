@@ -10,9 +10,14 @@ struct FilterLabel: View {
     let action: () -> Void
 
     @State private var hovering = false
+    /// Si la fila tiene `selectionGroup()`, el subrayado corre de una
+    /// opción a la otra.
+    @Environment(\.selectionNamespace) private var group
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            withAnimation(LiquidMotion.slide) { action() }
+        } label: {
             VStack(spacing: 5) {
                 HStack(spacing: 5) {
                     if let dot {
@@ -27,15 +32,20 @@ struct FilterLabel: View {
                 }
                 .foregroundStyle(isSelected ? tint
                                  : hovering ? Palette.textMuted : Palette.textFaint)
-                Rectangle()
-                    .fill(isSelected ? tint.opacity(0.5) : .clear)
-                    .frame(height: 1)
+                ZStack {
+                    Color.clear
+                    if isSelected {
+                        Capsule()
+                            .fill(tint.opacity(0.6))
+                            .matchedSelection("subrayado", in: group)
+                    }
+                }
+                .frame(height: 1.5)
             }
             .fixedSize()
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
         .onHover { hovering = $0 }
-        .animation(.smooth(duration: 0.18), value: isSelected)
     }
 }
