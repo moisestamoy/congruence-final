@@ -300,6 +300,13 @@ struct FinanceWeekPanel: View {
             if let w {
                 OverviewHeader(title: w.isCurrent ? "Tu semana" : "La semana pasada",
                                trailing: Text("\(day(w.start)) – \(day(w.end))").foregroundColor(Palette.textMuted))
+                let p = w.start.split(separator: "-").compactMap { Int($0) }
+                if p.count == 3 {
+                    WeekBarsChart(month: FinanceEngine.months(from: p[0], p[1], horizon: 2, doc: doc),
+                                  start: w.start, end: w.end,
+                                  dailyBudget: FinanceEngine.dailyBudget(doc: doc, on: w.end).rounded(.up))
+                        .padding(.top, 16).padding(.bottom, 4)
+                }
                 InsightRow(title: "Día a día", sub: w.spent > w.plan
                            ? "\(money(w.spent - w.plan, doc)) por encima del plan"
                            : "\(money(w.plan - w.spent, doc)) por debajo del plan") {
@@ -457,12 +464,18 @@ struct FinancePillars: View {
                 Text("Este mes todavía no hay gastos anotados.")
                     .font(.system(size: 13)).foregroundStyle(Palette.textFaint).padding(.vertical, 10)
             }
-            ForEach(lista) { p in
+            HStack(alignment: .center, spacing: 24) {
+                if !lista.isEmpty {
+                    PillarDonut(items: lista, focus: enFoco, doc: doc)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lista.enumerated()), id: \.element.id) { i, p in
                 let id = p.id
                 VStack(alignment: .leading, spacing: 0) {
                     Button { withAnimation(.smooth(duration: 0.2)) { open = open == id ? nil : id } } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Circle().fill(PillarDonut.color(i, p, focus: enFoco)).frame(width: 7, height: 7)
                                 Text(p.pillar?.label ?? "Lo básico").font(.system(size: 14)).foregroundStyle(Palette.text)
                                 if let pil = p.pillar, enFoco.contains(pil) {
                                     Text("en foco").font(.system(size: 12)).foregroundStyle(Palette.accent)
@@ -472,8 +485,6 @@ struct FinancePillars: View {
                                     .foregroundStyle(Palette.textFaint)
                                 Amount(text: money(p.total, doc))
                             }
-                            ShareBar(value: p.share,
-                                     color: p.pillar.map { enFoco.contains($0) } == true ? Palette.accent : Palette.textMuted)
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
@@ -507,6 +518,10 @@ struct FinancePillars: View {
                     Rectangle().fill(Palette.hairlineFaint).frame(height: 1)
                 }
             }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.top, lista.isEmpty ? 0 : 14)
             if let aviso = warning(lista, enFoco: enFoco) {
                 Text(aviso).font(.system(size: 13)).foregroundStyle(Palette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -662,6 +677,10 @@ struct FinanceBanks: View {
 
         VStack(alignment: .leading, spacing: 0) {
             OverviewHeader(title: "Tus bancos", trailing: Text(money(total, doc)))
+            if bancos.count > 1 {
+                BankSplitBar(banks: bancos.map { ($0.name, $0.balance) }, doc: doc)
+                    .padding(.top, 16)
+            }
             if bancos.isEmpty {
                 Button("Agregar bancos", action: onEditAccounts)
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.accent)

@@ -290,12 +290,8 @@ struct FinanceSpending: View {
             }
             .padding(.top, 16).padding(.bottom, 8)
             if presupuesto > 0 {
-                PaceBar(value: variable / presupuesto, marker: esperado.map { $0 / presupuesto }, height: 4)
-                    .help(esperado.map { e in
-                        variable > e ? "\(Money.format(variable - e, doc: doc)) por encima de lo esperado a hoy (la raya)"
-                                     : "\(Money.format(e - variable, doc: doc)) por debajo de lo esperado a hoy (la raya)"
-                    } ?? "")
-                    .padding(.bottom, 10)
+                SpendPaceChart(month: month, budget: presupuesto)
+                    .padding(.top, 4).padding(.bottom, 12)
             }
             if cats.isEmpty {
                 Text("Nada anotado todavía.")
@@ -424,6 +420,12 @@ struct FinanceComing: View {
         let hoy = FinDate.todayKey()
         VStack(alignment: .leading, spacing: 0) {
             OverviewHeader(title: "Lo que viene", trailing: Text(""))
+            if let mes = FinanceEngine.months(from: FinanceEngine.calendar.component(.year, from: Date()),
+                                              FinanceEngine.calendar.component(.month, from: Date()),
+                                              horizon: 1, doc: doc).first, !mes.beforeStart {
+                BalanceChart(month: mes)
+                    .padding(.top, 16).padding(.bottom, 6)
+            }
             if lista.isEmpty {
                 Text("Nada más este mes.")
                     .font(.system(size: 14)).foregroundStyle(Palette.textFaint)
