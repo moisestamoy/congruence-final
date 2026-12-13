@@ -229,30 +229,35 @@ struct FinancesView: View {
     /// pagos, los pilares y el ánimo.
     @ViewBuilder
     private func insights(_ mes: MonthProjection) -> some View {
-        let izquierda1 = FinanceRepeats(doc: doc)
-        let derecha1 = FinanceWeekPanel(doc: doc)
-        let izquierda2 = PaymentCalendarView(year: mes.year, month: mes.month, doc: doc)
-        let derecha2 = VStack(alignment: .leading, spacing: 0) {
-            FinancePillars(month: mes, doc: doc)
-            FinanceMood(doc: doc).padding(.top, 12)
-        }
+        let bancos = FinanceBanks(doc: doc, onEditAccounts: { editingAccounts = true })
+        let semana = FinanceWeekPanel(doc: doc)
+        let repite = FinanceRepeats(doc: doc)
+        let pagos = PaymentCalendarView(year: mes.year, month: mes.month, doc: doc)
+        let pilares = FinancePillars(month: mes, doc: doc)
+        let animo = FinanceMood(doc: doc)
         if isCompact {
             VStack(alignment: .leading, spacing: 40) {
-                derecha1
-                izquierda1
-                izquierda2
-                derecha2
+                bancos
+                semana
+                repite
+                pagos
+                pilares
+                animo
             }
             .padding(.top, 28)
         } else {
             VStack(alignment: .leading, spacing: 48) {
                 HStack(alignment: .top, spacing: 56) {
-                    izquierda1.frame(maxWidth: .infinity)
-                    derecha1.frame(maxWidth: .infinity)
+                    bancos.frame(maxWidth: .infinity)
+                    semana.frame(maxWidth: .infinity)
                 }
                 HStack(alignment: .top, spacing: 56) {
-                    izquierda2.frame(maxWidth: .infinity)
-                    derecha2.frame(maxWidth: .infinity)
+                    repite.frame(maxWidth: .infinity)
+                    pagos.frame(maxWidth: .infinity)
+                }
+                HStack(alignment: .top, spacing: 56) {
+                    pilares.frame(maxWidth: .infinity)
+                    animo.frame(maxWidth: .infinity)
                 }
             }
             .padding(.top, 36)

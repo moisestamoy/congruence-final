@@ -860,6 +860,40 @@ do {
     check(semanas.first?.out == 450 && semanas.count == 5, "semanas del mes con lo que sale (salió \(semanas.map(\.out)))")
 }
 
+// MARK: Poner al día los bancos
+seccion("Poner al día los bancos")
+do {
+    let url = tmp.appendingPathComponent("fin-\(UUID().uuidString)", isDirectory: true)
+    let fs = FinanceStore(directory: url)
+    var doc = FinancesDocument.empty
+    var cfg = doc.config
+    cfg.raw["cycleStartYearMonth"] = .string("2026-12")
+    cfg.raw["monthlyFixedBudget"] = .number(1550)
+    cfg.initialBalance = 300
+    cfg.accounts = [BankAccount(id: "a", name: "Revolut", balance: 200), BankAccount(id: "b", name: "Activo", balance: 100)]
+    cfg.accountsSince = "2026-12-01"
+    doc.config = cfg
+    var conA = DailyRealExpense(date: "2026-12-05", amount: 30, category: "🍔 Comida"); conA.account = "a"
+    doc.realExpenses = [conA, DailyRealExpense(date: "2026-12-06", amount: 50, category: "📦 Otros")]
+    doc.events = [FinancialEvent(id: "spo", date: "2026-12-03", type: .expense, amount: 9, category: "Spotify",
+                                 isRecurring: true, note: "spotify")]
+    fs.restore(doc)
+    let hoy = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12))!
+    let antes = FinanceEngine.accountBalances(doc: fs.document, today: "2026-12-11")
+    check(antes.first { $0.id == "" }.map { abs($0.balance + 59) < 0.01 } == true, "antes: 59 sin banco (50 + spotify)")
+    let corregido = fs.reconcileAccounts(["a": 120, "b": 60], now: hoy)
+    let despues = FinanceEngine.accountBalances(doc: fs.document, today: "2026-12-11")
+    check(despues.map(\.balance) == [120, 60], "los bancos quedan en lo real, sin 'sin asignar' (salió \(despues.map { ($0.name, $0.balance) }))")
+    check(abs(corregido - (270 - 180)) < 0.01, "la app tenía 90 de más (salió \(corregido))")
+    check(abs(FinanceEngine.holdings(doc: fs.document, now: hoy).today - 180) < 0.01, "tienes hoy: 180")
+    check(abs((FinanceEngine.today(doc: fs.document, now: hoy)?.balance ?? 0) - 180) < 0.01, "y la planilla de hoy también")
+    var gasto = DailyRealExpense(date: "2026-12-11", amount: 20, category: "🍔 Comida"); gasto.account = "a"
+    var d2 = fs.document; d2.realExpenses = d2.realExpenses + [gasto]; fs.restore(d2)
+    check(FinanceEngine.accountBalances(doc: fs.document, today: "2026-12-11").first?.balance == 100, "un gasto de hoy se resta solo")
+    fs.assignUnbankedFixed(to: "b")
+    check(fs.document.events.first?.account == "b", "los fijos sin banco pasan al elegido")
+}
+
 // MARK: Avisos de presupuesto
 seccion("Avisos de presupuesto")
 do {

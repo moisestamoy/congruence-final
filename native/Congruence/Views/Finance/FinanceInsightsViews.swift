@@ -601,3 +601,111 @@ struct PaymentCalendarView: View {
         }
     }
 }
+
+// MARK: - Tus bancos
+
+/// Lo que dice la app de cada banco y, al lado, lo que tienes de verdad. Al
+/// guardar, cada banco queda en lo real y desde ahí se va restando solo con
+/// lo que anotas.
+struct FinanceBanks: View {
+    let doc: FinancesDocument
+    var onEditAccounts: () -> Void = {}
+
+    @Environment(FinanceStore.self) private var store
+    @State private var drafts: [String: String] = [:]
+    @State private var corrected: Double?
+
+    var body: some View {
+        let saldos = FinanceEngine.accountBalances(doc: doc)
+        let bancos = saldos.filter { !$0.id.isEmpty }
+        let suelto = saldos.first { $0.id.isEmpty }?.balance ?? 0
+        let total = bancos.reduce(0) { $0 + $1.balance }
+        let fijosSinBanco = doc.events.contains { $0.type == .expense && $0.isRecurring && ($0.account ?? "").isEmpty }
+        let escrito = drafts.values.contains { AccountRow.number($0) != nil }
+
+        VStack(alignment: .leading, spacing: 0) {
+            OverviewHeader(title: "Tus bancos", trailing: Text(money(total, doc)))
+            if bancos.isEmpty {
+                Text("Todavía no separas por bancos.")
+                    .font(.system(size: 14)).foregroundStyle(Palette.textFaint).padding(.vertical, 10)
+                Button("Agregar bancos", action: onEditAccounts)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent)
+                    .buttonStyle(.pressable)
+            }
+            ForEach(bancos) { b in
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(b.name).font(.system(size: 14)).foregroundStyle(Palette.text).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("la app dice \(money(b.balance, doc))")
+                        .font(.system(size: 12)).monospacedDigit()
+                        .foregroundStyle(b.balance < 0 ? FinPalette.expense : Palette.textFaint)
+                    TextField("real", text: Binding(get: { drafts[b.id] ?? "" }, set: { drafts[b.id] = $0 }))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14)).monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 96)
+                        .padding(.vertical, 4)
+                        .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+                        .onSubmit(save)
+                        #if os(iOS)
+                        .keyboardType(.numbersAndPunctuation)
+                        #endif
+                }
+                .padding(.vertical, 10)
+                .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairlineFaint).frame(height: 1) }
+            }
+            if abs(suelto) >= 0.005 {
+                InsightRow(title: "Sin banco", sub: "Gastos y fijos que no dicen de qué banco salieron. Restan en la planilla, pero de ningún banco.") {
+                    Amount(text: money(suelto, doc), color: suelto < 0 ? FinPalette.expense : Palette.text)
+                }
+            }
+            if !bancos.isEmpty {
+                HStack(spacing: 16) {
+                    Button("Guardar lo real de hoy", action: save)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(escrito ? Palette.accent : Palette.textFaint)
+                        .disabled(!escrito)
+                        .buttonStyle(.pressable)
+                        .keyboardShortcut(.return, modifiers: .command)
+                    if fijosSinBanco {
+                        Menu {
+                            ForEach(bancos) { b in
+                                Button(b.name) { store.assignUnbankedFixed(to: b.id) }
+                            }
+                        } label: {
+                            Text("Fijos sin banco: cobrarlos de…").font(.system(size: 12)).foregroundStyle(Palette.textMuted)
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                    }
+                    Spacer(minLength: 0)
+                    Button("Bancos…", action: onEditAccounts)
+                        .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
+                        .buttonStyle(.pressable)
+                        .help("Agregar, quitar o renombrar bancos")
+                }
+                .padding(.top, 14)
+                Text(corrected.map(resultText) ?? "Escribe lo que ves en cada banco. Desde ahí la app resta sola lo que anotes.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(corrected == nil ? Palette.textFaint : Palette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
+        }
+        .animation(.smooth(duration: 0.2), value: corrected)
+    }
+
+    private func resultText(_ d: Double) -> String {
+        if abs(d) < 0.5 { return "Listo. La app ya estaba bien." }
+        return d > 0 ? "Listo. La app creía que tenías \(money(d, doc)) más; ya está corregido y la planilla se ajustó."
+                     : "Listo. Tenías \(money(-d, doc)) más de lo que creía la app; ya está corregido y la planilla se ajustó."
+    }
+
+    private func save() {
+        let reales = drafts.compactMapValues { AccountRow.number($0) }
+        guard !reales.isEmpty else { return }
+        corrected = store.reconcileAccounts(reales)
+        drafts = [:]
+    }
+}
