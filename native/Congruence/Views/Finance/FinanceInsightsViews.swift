@@ -295,7 +295,6 @@ struct FinanceWeekPanel: View {
 
     var body: some View {
         let w = FinanceEngine.weekReview(doc: doc)
-        let c = FinanceEngine.cushion(doc: doc)
 
         VStack(alignment: .leading, spacing: 0) {
             if let w {
@@ -324,27 +323,6 @@ struct FinanceWeekPanel: View {
                 }
                 .padding(.top, 14)
             }
-
-            if let c {
-                SubHeader(title: "Colchón", trailing: "meta: \(Int(FinanceEngine.Cushion.goalMonths)) meses")
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(String(format: "%.1f", c.months).replacingOccurrences(of: ".", with: ","))
-                        .font(.system(size: 25, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(c.months < 1 ? FinPalette.expense : Palette.text)
-                    Text(c.months == 1 ? "mes de vida cubierto" : "meses de vida cubiertos")
-                        .font(.system(size: 13)).foregroundStyle(Palette.textMuted)
-                }
-                PaceBar(value: min(c.months / FinanceEngine.Cushion.goalMonths, 1), height: 4)
-                    .padding(.vertical, 8)
-                Text("Si hoy dejara de entrar dinero, llegas al \(day(c.until)). Un mes te cuesta \(money(c.monthlyCost, doc)) entre fijos y día a día.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
-                    .fixedSize(horizontal: false, vertical: true)
-                if c.missing > 0 {
-                    Text("Para llegar a la meta te faltan \(money(c.missing, doc)).")
-                        .font(.system(size: 12)).foregroundStyle(Palette.textMuted)
-                        .padding(.top, 4)
-                }
-            }
         }
     }
 
@@ -355,6 +333,58 @@ struct FinanceWeekPanel: View {
         if r >= 1.2 { return "\(percent(r - 1)) más que lo normal" }
         if r <= 0.8 { return "\(percent(1 - r)) menos que lo normal" }
         return "Como siempre"
+    }
+}
+
+// MARK: - Colchón
+
+struct FinanceCushionPanel: View {
+    let doc: FinancesDocument
+
+    var body: some View {
+        if let c = FinanceEngine.cushion(doc: doc) {
+            VStack(alignment: .leading, spacing: 0) {
+                OverviewHeader(title: "Colchón",
+                               trailing: Text("meta \(Int(FinanceEngine.Cushion.goalMonths)) meses")
+                                   .foregroundColor(Palette.textMuted))
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(String(format: "%.1f", c.months).replacingOccurrences(of: ".", with: ","))
+                        .font(.system(size: 25, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(c.months < 1 ? FinPalette.expense : Palette.text)
+                    Text(c.months == 1 ? "mes cubierto" : "meses cubiertos")
+                        .font(.system(size: 13)).foregroundStyle(Palette.textMuted)
+                    Spacer()
+                    Text("sin ingresos llegas al \(day(c.until))")
+                        .font(.system(size: 13)).foregroundStyle(Palette.textMuted)
+                }
+                .padding(.top, 14)
+                ShareBar(value: min(c.months / FinanceEngine.Cushion.goalMonths, 1),
+                         color: c.months < 1 ? FinPalette.expense : Palette.text)
+                    .padding(.top, 10)
+                HStack {
+                    Text("Un mes cuesta \(money(c.monthlyCost, doc))")
+                    Spacer()
+                    if c.missing > 0 { Text("Faltan \(money(c.missing, doc))") }
+                }
+                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.textFaint)
+                .padding(.top, 8)
+            }
+        }
+    }
+}
+
+/// Una barra fina de proporción, sin colores de alarma.
+struct ShareBar: View {
+    let value: Double
+    var color: Color = Palette.textMuted
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.fill(0.07))
+                Capsule().fill(color).frame(width: max(2, g.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: 3)
     }
 }
 
@@ -377,10 +407,11 @@ struct FinanceMood: View {
         let lineas = FinanceEngine.moodSpending(doc: doc, recovery: recuperacion, congruence: congruencia)
 
         return VStack(alignment: .leading, spacing: 0) {
-            SubHeader(title: "Cómo gastas según cómo estás", trailing: "últimos 90 días")
+            OverviewHeader(title: "Gasto y ánimo",
+                           trailing: Text("últimos 90 días").foregroundColor(Palette.textMuted))
             if lineas.isEmpty {
                 Text("Todavía hay pocos días con WHOOP o hábitos marcados para comparar.")
-                    .font(.system(size: 13)).foregroundStyle(Palette.textFaint).padding(.vertical, 10)
+                    .font(.system(size: 13)).foregroundStyle(Palette.textFaint).padding(.vertical, 12)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(lineas, id: \.label) { m in
@@ -420,7 +451,8 @@ struct FinancePillars: View {
         let enFoco = marcados.count == PillarId.allCases.count ? [] : marcados
 
         VStack(alignment: .leading, spacing: 0) {
-            SubHeader(title: "Tu dinero por pilar", trailing: FinDate.monthTitle(month.year, month.month))
+            OverviewHeader(title: "Por pilar",
+                           trailing: Text(FinDate.monthTitle(month.year, month.month)).foregroundColor(Palette.textMuted))
             if lista.isEmpty {
                 Text("Este mes todavía no hay gastos anotados.")
                     .font(.system(size: 13)).foregroundStyle(Palette.textFaint).padding(.vertical, 10)
@@ -440,7 +472,8 @@ struct FinancePillars: View {
                                     .foregroundStyle(Palette.textFaint)
                                 Amount(text: money(p.total, doc))
                             }
-                            PaceBar(value: p.share, height: 2)
+                            ShareBar(value: p.share,
+                                     color: p.pillar.map { enFoco.contains($0) } == true ? Palette.accent : Palette.textMuted)
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
@@ -536,7 +569,7 @@ struct PaymentCalendarView: View {
                         if j < fila.count, let d = fila[j] {
                             cell(d, isToday: d.date == hoy)
                         } else {
-                            Color.clear.frame(maxWidth: .infinity, minHeight: 44)
+                            Color.clear.frame(maxWidth: .infinity, minHeight: 34)
                         }
                     }
                     Text(semana > 0 ? money(semana.rounded(), doc) : "")
@@ -575,7 +608,7 @@ struct PaymentCalendarView: View {
                         .foregroundStyle(FinPalette.income)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
@@ -614,6 +647,9 @@ struct FinanceBanks: View {
     @Environment(FinanceStore.self) private var store
     @State private var drafts: [String: String] = [:]
     @State private var corrected: Double?
+    @FocusState private var focus: String?
+
+    private let fieldWidth: CGFloat = 112
 
     var body: some View {
         let saldos = FinanceEngine.accountBalances(doc: doc)
@@ -626,80 +662,108 @@ struct FinanceBanks: View {
         VStack(alignment: .leading, spacing: 0) {
             OverviewHeader(title: "Tus bancos", trailing: Text(money(total, doc)))
             if bancos.isEmpty {
-                Text("Todavía no separas por bancos.")
-                    .font(.system(size: 14)).foregroundStyle(Palette.textFaint).padding(.vertical, 10)
                 Button("Agregar bancos", action: onEditAccounts)
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent)
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.accent)
                     .buttonStyle(.pressable)
+                    .padding(.vertical, 12)
+            } else {
+                HStack(spacing: 20) {
+                    Spacer()
+                    Text("En la app").frame(width: 96, alignment: .trailing)
+                    Text("En el banco").frame(width: fieldWidth, alignment: .trailing)
+                }
+                .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
+                .padding(.top, 12).padding(.bottom, 2)
             }
             ForEach(bancos) { b in
-                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 20) {
                     Text(b.name).font(.system(size: 14)).foregroundStyle(Palette.text).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text("la app dice \(money(b.balance, doc))")
-                        .font(.system(size: 12)).monospacedDigit()
-                        .foregroundStyle(b.balance < 0 ? FinPalette.expense : Palette.textFaint)
-                    TextField("real", text: Binding(get: { drafts[b.id] ?? "" }, set: { drafts[b.id] = $0 }))
-                        .textFieldStyle(.plain)
+                    Text(money(b.balance, doc))
                         .font(.system(size: 14)).monospacedDigit()
+                        .foregroundStyle(b.balance < 0 ? FinPalette.expense : Palette.textMuted)
+                        .frame(width: 96, alignment: .trailing)
+                    TextField("", text: Binding(get: { drafts[b.id] ?? "" }, set: { drafts[b.id] = $0 }),
+                              prompt: Text("—").foregroundColor(Palette.textFaint))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14, weight: .medium)).monospacedDigit()
                         .multilineTextAlignment(.trailing)
-                        .frame(width: 96)
-                        .padding(.vertical, 4)
-                        .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+                        .focused($focus, equals: b.id)
                         .onSubmit(save)
                         #if os(iOS)
                         .keyboardType(.numbersAndPunctuation)
                         #endif
+                        .padding(.horizontal, 10)
+                        .frame(width: fieldWidth, height: 30)
+                        .background(Palette.fill(focus == b.id ? 0.09 : 0.05), in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6)
+                            .stroke(focus == b.id ? Palette.accent.opacity(0.7) : Palette.hairline, lineWidth: 1))
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
                 .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairlineFaint).frame(height: 1) }
             }
             if abs(suelto) >= 0.005 {
-                InsightRow(title: "Sin banco", sub: "Gastos y fijos que no dicen de qué banco salieron. Restan en la planilla, pero de ningún banco.") {
-                    Amount(text: money(suelto, doc), color: suelto < 0 ? FinPalette.expense : Palette.text)
-                }
-            }
-            if !bancos.isEmpty {
-                HStack(spacing: 16) {
-                    Button("Guardar lo real de hoy", action: save)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(escrito ? Palette.accent : Palette.textFaint)
-                        .disabled(!escrito)
-                        .buttonStyle(.pressable)
-                        .keyboardShortcut(.return, modifiers: .command)
+                HStack(alignment: .firstTextBaseline, spacing: 20) {
+                    Text("Sin banco").font(.system(size: 14)).foregroundStyle(Palette.textMuted)
                     if fijosSinBanco {
                         Menu {
                             ForEach(bancos) { b in
                                 Button(b.name) { store.assignUnbankedFixed(to: b.id) }
                             }
                         } label: {
-                            Text("Fijos sin banco: cobrarlos de…").font(.system(size: 12)).foregroundStyle(Palette.textMuted)
+                            Text("Asignar fijos a un banco").font(.system(size: 12)).foregroundStyle(Palette.accent)
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
                         .fixedSize()
+                        .help("Los fijos que no dicen de qué banco salen")
+                    }
+                    Spacer(minLength: 8)
+                    Text(money(suelto, doc))
+                        .font(.system(size: 14)).monospacedDigit()
+                        .foregroundStyle(suelto < 0 ? FinPalette.expense : Palette.textMuted)
+                        .frame(width: 96, alignment: .trailing)
+                    Color.clear.frame(width: fieldWidth, height: 1)
+                }
+                .padding(.vertical, 10)
+                .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairlineFaint).frame(height: 1) }
+            }
+            if !bancos.isEmpty {
+                HStack(alignment: .center, spacing: 16) {
+                    if let corrected {
+                        Text(resultText(corrected))
+                            .font(.system(size: 12)).foregroundStyle(Palette.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Button("Editar bancos", action: onEditAccounts)
+                            .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
+                            .buttonStyle(.pressable)
                     }
                     Spacer(minLength: 0)
-                    Button("Bancos…", action: onEditAccounts)
-                        .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
-                        .buttonStyle(.pressable)
-                        .help("Agregar, quitar o renombrar bancos")
+                    Button(action: save) {
+                        Text("Guardar")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(escrito ? Palette.base : Palette.textFaint)
+                            .padding(.horizontal, 16)
+                            .frame(width: fieldWidth, height: 30)
+                            .background(escrito ? Palette.accent : Palette.fill(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.pressable)
+                    .disabled(!escrito)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .help("Cada banco queda con lo que escribiste y la planilla se ajusta")
                 }
                 .padding(.top, 14)
-                Text(corrected.map(resultText) ?? "Escribe lo que ves en cada banco. Desde ahí la app resta sola lo que anotes.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(corrected == nil ? Palette.textFaint : Palette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
             }
         }
         .animation(.smooth(duration: 0.2), value: corrected)
+        .animation(.smooth(duration: 0.15), value: escrito)
     }
 
     private func resultText(_ d: Double) -> String {
-        if abs(d) < 0.5 { return "Listo. La app ya estaba bien." }
-        return d > 0 ? "Listo. La app creía que tenías \(money(d, doc)) más; ya está corregido y la planilla se ajustó."
-                     : "Listo. Tenías \(money(-d, doc)) más de lo que creía la app; ya está corregido y la planilla se ajustó."
+        if abs(d) < 0.5 { return "Al día. No había diferencia." }
+        return d > 0 ? "Al día. La app contaba \(money(d, doc)) de más."
+                     : "Al día. Tenías \(money(-d, doc)) más de lo que contaba la app."
     }
 
     private func save() {
@@ -707,5 +771,6 @@ struct FinanceBanks: View {
         guard !reales.isEmpty else { return }
         corrected = store.reconcileAccounts(reales)
         drafts = [:]
+        focus = nil
     }
 }

@@ -231,6 +231,7 @@ struct FinancesView: View {
     private func insights(_ mes: MonthProjection) -> some View {
         let bancos = FinanceBanks(doc: doc, onEditAccounts: { editingAccounts = true })
         let semana = FinanceWeekPanel(doc: doc)
+        let colchon = FinanceCushionPanel(doc: doc)
         let repite = FinanceRepeats(doc: doc)
         let pagos = PaymentCalendarView(year: mes.year, month: mes.month, doc: doc)
         let pilares = FinancePillars(month: mes, doc: doc)
@@ -239,6 +240,7 @@ struct FinancesView: View {
             VStack(alignment: .leading, spacing: 40) {
                 bancos
                 semana
+                colchon
                 repite
                 pagos
                 pilares
@@ -246,19 +248,22 @@ struct FinancesView: View {
             }
             .padding(.top, 28)
         } else {
-            VStack(alignment: .leading, spacing: 48) {
-                HStack(alignment: .top, spacing: 56) {
-                    bancos.frame(maxWidth: .infinity)
-                    semana.frame(maxWidth: .infinity)
+            // Dos columnas que se apilan solas: una sección corta no deja un
+            // hueco al lado de una larga.
+            HStack(alignment: .top, spacing: 56) {
+                VStack(alignment: .leading, spacing: 44) {
+                    bancos
+                    repite
+                    pilares
                 }
-                HStack(alignment: .top, spacing: 56) {
-                    repite.frame(maxWidth: .infinity)
-                    pagos.frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: 44) {
+                    semana
+                    colchon
+                    pagos
+                    animo
                 }
-                HStack(alignment: .top, spacing: 56) {
-                    pilares.frame(maxWidth: .infinity)
-                    animo.frame(maxWidth: .infinity)
-                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .padding(.top, 36)
         }
