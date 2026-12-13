@@ -649,7 +649,8 @@ struct FinanceBanks: View {
     @State private var corrected: Double?
     @FocusState private var focus: String?
 
-    private let fieldWidth: CGFloat = 112
+    private let fieldWidth: CGFloat = 100
+    private let appWidth: CGFloat = 76
 
     var body: some View {
         let saldos = FinanceEngine.accountBalances(doc: doc)
@@ -667,23 +668,23 @@ struct FinanceBanks: View {
                     .buttonStyle(.pressable)
                     .padding(.vertical, 12)
             } else {
-                HStack(spacing: 20) {
+                HStack(spacing: 12) {
                     Spacer()
-                    Text("En la app").frame(width: 96, alignment: .trailing)
+                    Text("En la app").frame(width: appWidth, alignment: .trailing)
                     Text("En el banco").frame(width: fieldWidth, alignment: .trailing)
                 }
                 .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                 .padding(.top, 12).padding(.bottom, 2)
             }
             ForEach(bancos) { b in
-                HStack(alignment: .firstTextBaseline, spacing: 20) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(b.name).font(.system(size: 14)).foregroundStyle(Palette.text).lineLimit(1)
                         .layoutPriority(1)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 0)
                     Text(money(b.balance, doc))
                         .font(.system(size: 14)).monospacedDigit()
                         .foregroundStyle(b.balance < 0 ? FinPalette.expense : Palette.textMuted)
-                        .frame(width: 96, alignment: .trailing)
+                        .frame(width: appWidth, alignment: .trailing)
                     TextField("", text: Binding(get: { drafts[b.id] ?? "" }, set: { drafts[b.id] = $0 }),
                               prompt: Text("—").foregroundColor(Palette.textFaint))
                         .textFieldStyle(.plain)
@@ -704,7 +705,7 @@ struct FinanceBanks: View {
                 .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairlineFaint).frame(height: 1) }
             }
             if abs(suelto) >= 0.005 {
-                HStack(alignment: .firstTextBaseline, spacing: 20) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("Sin banco").font(.system(size: 14)).foregroundStyle(Palette.textMuted)
                     if fijosSinBanco {
                         Menu {
@@ -723,7 +724,7 @@ struct FinanceBanks: View {
                     Text(money(suelto, doc))
                         .font(.system(size: 14)).monospacedDigit()
                         .foregroundStyle(suelto < 0 ? FinPalette.expense : Palette.textMuted)
-                        .frame(width: 96, alignment: .trailing)
+                        .frame(width: appWidth, alignment: .trailing)
                     Color.clear.frame(width: fieldWidth, height: 1)
                 }
                 .padding(.vertical, 10)
