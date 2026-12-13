@@ -15,6 +15,8 @@ enum FinanceReminder {
     static let budgetKey = "fin.budgetAlerts.enabled"
     /// Lo deja puesto la notificación: Finanzas abre un gasto nuevo al verlo.
     static let addNowKey = "fin.addNow"
+    static let subsKey = "fin.subs.enabled"
+    static let weekKey = "fin.week.enabled"
 
     static let category = "fin-day"
     static let noSpendAction = "fin-no-spend"
@@ -32,12 +34,14 @@ enum FinanceReminder {
         let nocheDeEntrada = false
         #endif
         defaults.register(defaults: [enabledKey: nocheDeEntrada, budgetKey: true,
-                                     minutesKey: defaultMinutes])
+                                     minutesKey: defaultMinutes, subsKey: true, weekKey: true])
     }
 
     static var isEnabled: Bool { defaults.bool(forKey: enabledKey) }
     static var budgetOn: Bool { defaults.bool(forKey: budgetKey) }
     static var minutes: Int { defaults.integer(forKey: minutesKey) }
+    static var subsOn: Bool { defaults.bool(forKey: subsKey) }
+    static var weekOn: Bool { defaults.bool(forKey: weekKey) }
 
     /// Al abrir la app: los botones, quién recibe los toques y, si algún
     /// aviso está encendido, el permiso (solo pregunta la primera vez).
@@ -47,7 +51,7 @@ enum FinanceReminder {
         registerCategory()
         NotificationRouter.shared.finances = finances
         UNUserNotificationCenter.current().delegate = NotificationRouter.shared
-        guard isEnabled || budgetOn else { return }
+        guard isEnabled || budgetOn || subsOn || weekOn else { return }
         Task { @MainActor in
             _ = await askPermission()
             reschedule(finances: finances)
@@ -96,6 +100,8 @@ enum FinanceReminder {
         let cal = Calendar.current
         let dias = (-7..<8).compactMap { cal.date(byAdding: .day, value: $0, to: now) }
         centro.removePendingNotificationRequests(withIdentifiers: dias.map { prefix + FinDate.todayKey($0) })
+        scheduleSubscriptions(finances: finances, now: now)
+        scheduleWeek(now: now)
         guard isEnabled else { return }
 
         let inicio = finances.document.config.cycleStartYearMonth ?? ""
@@ -120,6 +126,55 @@ enum FinanceReminder {
                 identifier: prefix + clave, content: contenido,
                 trigger: UNCalendarNotificationTrigger(dateMatching: partes, repeats: false)))
         }
+    }
+
+    // MARK: Suscripciones y domingo
+
+    /// Un día antes de cada suscripción de tus fijos, a las 10.
+    @MainActor
+    static func scheduleSubscriptions(finances: FinanceStore, now: Date = Date()) {
+        let centro = UNUserNotificationCenter.current()
+        let subs = subsOn ? FinanceEngine.subscriptions(doc: finances.document, now: now).filter(\.isFixed) : []
+        let doc = finances.document
+        let cal = Calendar.current
+        var nuevos: [UNNotificationRequest] = []
+        for s in subs {
+            guard let dia = cal.date(byAdding: .day, value: -1, to: FinDate.date(s.next)),
+                  let cuando = cal.date(bySettingHour: 10, minute: 0, second: 0, of: dia),
+                  cuando > now, cuando < now.addingTimeInterval(40 * 86_400) else { continue }
+            let contenido = UNMutableNotificationContent()
+            contenido.title = "Mañana se cobra \(s.label)"
+            let banco = s.account.flatMap { id in doc.config.accounts.first { $0.id == id }?.name }
+            contenido.body = Money.format(s.amount, doc: doc) + (banco.map { " de \($0)" } ?? "")
+                + ". Si ya no la usas, es el momento de darla de baja."
+            contenido.sound = .default
+            contenido.userInfo = ["section": AppSection.finances.rawValue]
+            let partes = cal.dateComponents([.year, .month, .day, .hour, .minute], from: cuando)
+            nuevos.append(UNNotificationRequest(identifier: "fin-sub-\(s.id)-\(s.next)", content: contenido,
+                                                trigger: UNCalendarNotificationTrigger(dateMatching: partes, repeats: false)))
+        }
+        centro.getPendingNotificationRequests { pendientes in
+            let viejos = pendientes.map(\.identifier).filter { $0.hasPrefix("fin-sub-") }
+            centro.removePendingNotificationRequests(withIdentifiers: viejos)
+            for n in nuevos { centro.add(n) }
+        }
+    }
+
+    /// El domingo a las 19: la semana en tres líneas y una acción.
+    static func scheduleWeek(now: Date = Date()) {
+        let centro = UNUserNotificationCenter.current()
+        let id = "fin-week"
+        centro.removePendingNotificationRequests(withIdentifiers: [id])
+        guard weekOn else { return }
+        let contenido = UNMutableNotificationContent()
+        contenido.title = "Tu semana en Finanzas"
+        contenido.body = "Cuánto gastaste, dónde más y una sola cosa para la semana que viene."
+        contenido.sound = .default
+        contenido.userInfo = ["section": AppSection.finances.rawValue]
+        centro.add(UNNotificationRequest(
+            identifier: id, content: contenido,
+            trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 19, minute: 0, weekday: 1),
+                                                   repeats: true)))
     }
 
     // MARK: Presupuesto
@@ -193,6 +248,8 @@ struct FinanceReminderSheet: View {
     @AppStorage(FinanceReminder.enabledKey) private var enabled = false
     @AppStorage(FinanceReminder.minutesKey) private var minutes = FinanceReminder.defaultMinutes
     @AppStorage(FinanceReminder.budgetKey) private var budgetOn = true
+    @AppStorage(FinanceReminder.subsKey) private var subsOn = true
+    @AppStorage(FinanceReminder.weekKey) private var weekOn = true
     @State private var denied = false
 
     private static var deniedText: String {
@@ -249,6 +306,22 @@ struct FinanceReminderSheet: View {
                 Toggle("Presupuesto al 80 % y al 100 %", isOn: Binding(get: { budgetOn },
                                                                       set: { v in toggle(v) { budgetOn = $0 } }))
                 Text("Del total del mes y de cada categoría con límite. Una vez por nivel y por mes.")
+                    .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Suscripciones, un día antes", isOn: Binding(get: { subsOn },
+                                                                   set: { v in toggle(v) { subsOn = $0 } }))
+                Text("A las 10 del día anterior a cada cobro de tus fijos que sea una suscripción.")
+                    .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Revisión del domingo", isOn: Binding(get: { weekOn },
+                                                            set: { v in toggle(v) { weekOn = $0 } }))
+                Text("Los domingos a las 19: tu semana en tres líneas y una acción.")
                     .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                     .fixedSize(horizontal: false, vertical: true)
             }

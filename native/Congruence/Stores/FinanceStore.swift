@@ -571,6 +571,51 @@ final class FinanceStore {
         commit()
     }
 
+    /// Lo que tienes de verdad hoy en cada banco. Los bancos vuelven a contar
+    /// desde hoy (lo "sin banco" acumulado se borra: ya está dentro de estos
+    /// saldos) y la planilla se ajusta para que hoy dé el total.
+    /// Devuelve cuánto se corrigió: lo que la app creía menos lo real.
+    @discardableResult
+    func reconcileAccounts(_ reales: [String: Double], now: Date = Date()) -> Double {
+        let today = FinDate.todayKey(now)
+        let antes = FinanceEngine.holdings(doc: document, now: now).today
+        var config = document.config
+        let hoyNet = FinanceEngine.accountNet(doc: document, from: today, to: today)
+        let actuales = Dictionary(uniqueKeysWithValues: FinanceEngine.accountBalances(doc: document, today: today)
+            .map { ($0.id, $0.balance) })
+        config.accounts = config.accounts.map { cuenta in
+            var c = cuenta
+            let real = reales[cuenta.id] ?? actuales[cuenta.id] ?? cuenta.balance
+            c.balance = real - (hoyNet[cuenta.id] ?? 0)
+            return c
+        }
+        config.accountsSince = today
+        document.config = config
+        commit()
+        let total = config.accounts.reduce(0) { $0 + (reales[$1.id] ?? actuales[$1.id] ?? 0) }
+        setCurrentBalance(total, now: now)
+        return antes - total
+    }
+
+    /// Los fijos que no dicen de qué banco salen pasan a salir de `cuenta`.
+    func assignUnbankedFixed(to cuenta: String) {
+        document.events = document.events.map { e in
+            guard e.type == .expense, e.isRecurring, e.account == nil || e.account?.isEmpty == true else { return e }
+            var x = e
+            x.account = cuenta
+            return x
+        }
+        commit()
+    }
+
+    /// A qué pilar va una categoría; `nil` la deja en lo básico.
+    func setCategoryPillar(_ category: String, _ pillar: PillarId?) {
+        var m = document.categoryPillars
+        m[financeLabel(category)] = pillar?.rawValue ?? FinanceEngine.noPillar
+        document.categoryPillars = m
+        commit()
+    }
+
     func setCategoryBudget(_ category: String, _ amount: Double) {
         guard amount >= 0 else { return }
         var budgets = document.categoryBudgets
