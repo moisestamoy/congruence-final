@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 #if os(macOS)
 import AppKit
 #endif
@@ -121,16 +122,16 @@ enum Palette {
     // página lleva el gris y las tarjetas son blancas —, porque cuando las
     // dos eran casi blancas no se distinguía una de otra y todo quedaba en
     // una papilla gris sin profundidad.
-    static let base = Color(light: Color(hex: "#fafbfd"), dark: Color(hex: "#0a0a0a"))
+    static let base = Color(light: Color(hex: "#eff7fa"), dark: Color(hex: "#001218"))
 
     /// Fondo sólido: la barra lateral y las hojas de metas y alertas. Son
     /// ventanas o chrome, no contenido dentro del lienzo. El resto de las
     /// hojas usa `base`.
-    static let surface = Color(light: .white, dark: Color(hex: "#050505"))
+    static let surface = Color(light: .white, dark: Color(hex: "#000d12"))
 
     /// La barra lateral. En claro deja pasar el cielo: una franja blanca
     /// opaca lo cortaba en seco contra el borde.
-    static let sidebar = Color(light: .white.opacity(0.38), dark: Color(hex: "#050505").opacity(0.55))
+    static let sidebar = Color(light: .white.opacity(0.38), dark: Color(hex: "#000d12").opacity(0.55))
 
     /// Un contenedor grande dentro de la ventana: el panel de hábitos, una
     /// tarjeta de Finanzas.
@@ -163,19 +164,25 @@ enum Palette {
     // Sombra de tarjeta. En oscuro no existe: una sombra negra sobre negro no
     // se ve y sólo ensucia. En claro es lo que levanta la tarjeta del fondo,
     // el trabajo que en oscuro hace el borde.
-    static let cardShadow = Color(light: Color(hex: "#3b6ea5").opacity(0.09), dark: .clear)
-    static let cardShadowSoft = Color(light: .black.opacity(0.035), dark: .clear)
+    static let cardShadow = Color.clear
+    static let cardShadowSoft = Color.clear
 
     // Texto
-    static let text = Color(light: Color(hex: "#0b0b0f"), dark: .white)
+    static let text = Color(light: Color(hex: "#001218"), dark: Color(hex: "#eff7fa"))
     static let textMuted = Color(light: Color(hex: "#474a52"), dark: Color(hex: "#a3a3a3"))
     static let textFaint = Color(light: Color(hex: "#7a7e87"), dark: Color(hex: "#525252"))
 
     // Acento y semánticos
-    static let accent = Color(light: Color(hex: "#0789a8"), dark: Color(hex: "#22d3ee"))
+    /// El color del anillo. Es el único acento de la app: el anillo, el
+    /// progreso y la acción principal. En claro va más profundo para que el
+    /// texto y los trazos finos se lean sobre Bruma.
+    static let accent = Color(light: Color(hex: "#007892"), dark: Color(hex: "#0fa9cc"))
+    /// El riel vacío del anillo y las líneas sobre el fondo oscuro.
+    static let marea = Color(light: Color(hex: "#007892").opacity(0.16), dark: Color(hex: "#004252"))
     static let positive = Color(light: Color(hex: "#047857"), dark: Color(hex: "#34d399"))
     static let negative = Color(light: Color(hex: "#e11d48"), dark: Color(hex: "#fb7185"))
-    static let warning = Color(light: Color(hex: "#b45309"), dark: Color(hex: "#fbbf24"))
+    /// "Falta": solo lo que falta o vence.
+    static let warning = Color(light: Color(hex: "#8a5a12"), dark: Color(hex: "#c48c46"))
 
     /// Texto sobre el color de acento. En oscuro el acento es brillante y pide
     /// texto negro; en claro es profundo y pide blanco. Nunca al revés.
@@ -196,14 +203,14 @@ enum Palette {
     /// Los resplandores son de la noche: en claro casi no se ven, porque sobre
     /// blanco ensucian en vez de iluminar.
     static func glow(_ color: Color, _ opacity: Double) -> Color {
-        Color(light: color.opacity(opacity * 0.22), dark: color.opacity(opacity))
+        .clear
     }
 
     /// Un resplandor que en claro directamente no existe. Sobre blanco una
     /// sombra de color no ilumina: deja un manchón rectangular alrededor del
     /// texto o de la fila, que es justo lo que se veía detrás del "33%".
     static func nightGlow(_ color: Color, _ opacity: Double) -> Color {
-        Color(light: .clear, dark: color.opacity(opacity))
+        .clear
     }
 }
 
@@ -267,33 +274,21 @@ struct LevelColors {
     let track: Color
 
     static func forLevel(_ level: Int) -> LevelColors {
-        let (hex, strength, radius): (String, Double, CGFloat) = {
-            switch level {
-            case 2:  return ("#06b6d4", 0.5, 5)
-            case 3:  return ("#d946ef", 0.6, 14)
-            case 4:  return ("#fbbf24", 0.8, 16)
-            case 5:  return ("#38bdf8", 0.8, 18)
-            case 6:  return ("#e2e8f0", 0.9, 22)
-            default: return ("#2dd4bf", 0.25, 4)
-            }
-        }()
-        let base = Color(hex: hex)
-        return LevelColors(
-            // En claro, menos oscurecido que un color de dato cualquiera: el
-            // anillo es lo que tiene que verse vivo en la pantalla.
-            primary: Color(light: base.darkened(0.2), dark: base),
-            glow: Palette.nightGlow(base, strength),
-            glowRadius: radius,
-            track: Color(light: base.darkened(0.3).opacity(0.10),
-                         dark: .white.opacity(0.055))
-        )
+        // La marca tiene un solo color de anillo. El nivel ya no lo cambia.
+        return LevelColors(primary: Palette.accent, glow: .clear, glowRadius: 0, track: Palette.marea)
     }
 }
 
 extension Font {
     /// Etiquetas chiquitas en mayúscula con tracking — la firma tipográfica de la app.
     static func microLabel(_ size: CGFloat = 9) -> Font {
-        .system(size: size, weight: .bold, design: .default)
+        .system(size: max(size, 11), weight: .medium)
+    }
+
+    /// La letra de la marca (Gabarito) para títulos y cifras grandes. El
+    /// texto chico sigue en la letra del sistema.
+    static func brand(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom(BrandFont.name(for: weight), fixedSize: size)
     }
 }
 
@@ -301,8 +296,6 @@ extension View {
     /// Etiqueta micro: 9px, bold, mayúsculas, tracking ancho.
     func microLabelStyle(_ color: Color = Palette.textFaint, size: CGFloat = 9) -> some View {
         self.font(.microLabel(size))
-            .tracking(1.6)
-            .textCase(.uppercase)
             .foregroundStyle(color)
     }
 }
@@ -416,7 +409,30 @@ enum AppTheme: String, CaseIterable {
     }
 
     /// El negro del marco: el mismo del ícono.
-    static let frameColor = Color(hex: "#0b0b0c")
+    static let frameColor = Color(hex: "#001218")
     /// La tarjeta del contenido: un blanco apenas cálido, como papel.
     static let cardColor = Color(hex: "#fdfdfc")
+}
+
+
+// MARK: - Letra de marca
+
+/// Gabarito (licencia OFL, en `Fonts/`). Se registra al arrancar; si un
+/// archivo faltara, `Font.custom` cae sola a la letra del sistema.
+enum BrandFont {
+    static func name(for weight: Font.Weight) -> String {
+        switch weight {
+        case .ultraLight, .thin, .light, .regular: return "Gabarito-Regular"
+        case .medium: return "Gabarito-Medium"
+        case .semibold: return "Gabarito-SemiBold"
+        default: return "Gabarito-Bold"
+        }
+    }
+
+    static func register() {
+        for file in ["gabarito-400", "gabarito-500", "gabarito-600", "gabarito-700"] {
+            guard let url = Bundle.main.url(forResource: file, withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
 }

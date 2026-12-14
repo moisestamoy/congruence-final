@@ -135,7 +135,7 @@ struct FinancesView: View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Finanzas")
-                    .font(.system(size: isCompact ? 30 : 40, weight: .black))
+                    .font(.brand(isCompact ? 30 : 40, .black))
                     .tracking(-1)
                     .foregroundStyle(Palette.text)
                 if !isCompact {
@@ -149,7 +149,7 @@ struct FinancesView: View {
             Button { newTransaction = true } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus").font(.system(size: 10, weight: .bold))
-                    Text("Movimiento").font(.system(size: 11, weight: .bold)).tracking(1).textCase(.uppercase)
+                    Text("Movimiento").font(.system(size: 11, weight: .bold))
                 }
                 .foregroundStyle(Palette.onAccent)
                 .padding(.horizontal, isCompact ? 12 : 16)
@@ -304,7 +304,6 @@ struct FinancesView: View {
                 Button { withAnimation(.smooth(duration: 0.3)) { horizon = m } } label: {
                     Text(m == 12 ? "1A" : "\(m)M")
                         .font(.system(size: 10, weight: .bold))
-                        .tracking(1.4)
                         .foregroundStyle(horizon == m ? FinPalette.income : Palette.textFaint)
                         .frame(minWidth: isCompact ? 30 : 34, minHeight: 28)
                         .background(
@@ -326,7 +325,7 @@ struct FinancesView: View {
             HStack(spacing: 6) {
                 Image(systemName: "function").font(.system(size: 10, weight: .bold))
                 if !isCompact {
-                    Text("Presupuesto").font(.system(size: 10, weight: .bold)).tracking(1.4).textCase(.uppercase)
+                    Text("Presupuesto").font(.system(size: 10, weight: .bold))
                 }
             }
             .foregroundStyle(FinPalette.income)
@@ -346,8 +345,6 @@ struct FinancesView: View {
                 .accessibilityLabel("Mes anterior")
             Text(rangeTitle)
                 .font(.system(size: 11, weight: .bold))
-                .tracking(0.8)
-                .textCase(.uppercase)
                 .foregroundStyle(Palette.text.opacity(0.85))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -439,10 +436,10 @@ struct MetricCards: View {
             FinCard(padding: 44) {
                 VStack(spacing: 10) {
                     Image(systemName: "chart.line.uptrend.xyaxis")
-                        .font(.system(size: 26))
+                        .font(.brand(26))
                         .foregroundStyle(Palette.textFaint)
                     Text("Sin datos para este período")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.brand(18, .bold))
                         .foregroundStyle(Palette.textMuted)
                     Text("Registra ingresos y gastos para ver tu realidad financiera. Los números, tal como son, sin juicios.")
                         .font(.system(size: 13))
@@ -505,7 +502,7 @@ struct MetricCards: View {
     /// registrar un gasto se ve como lo que es, un cambio.
     private func bigNumber(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 32, weight: .black))
+            .font(.brand(32, .black))
             .monospacedDigit()
             .tracking(-0.5)
             .foregroundStyle(color)
@@ -552,7 +549,7 @@ struct MetricCards: View {
                         TextField("", text: $draft)
                             .textFieldStyle(.plain)
                             .fieldKind(.signed)
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.system(size: 12).monospacedDigit())
                             .padding(.horizontal, 8)
                             .frame(width: 110, height: 24)
                             .background(Palette.fill(0.08), in: RoundedRectangle(cornerRadius: Radius.inner))
@@ -733,7 +730,7 @@ struct MetricCards: View {
                         .foregroundStyle(FinPalette.goal)
                 }
                 if saved >= goal {
-                    Text("¡Meta cumplida!").font(.system(size: 26, weight: .black))
+                    Text("¡Meta cumplida!").font(.brand(26, .black))
                         .foregroundStyle(FinPalette.income)
                     Text("Alcanzaste \(money(goal)) este año")
                         .font(.system(size: 11)).foregroundStyle(FinPalette.income.opacity(0.6))
@@ -743,7 +740,7 @@ struct MetricCards: View {
                     Text("en \(monthsToGoal) meses · ahorrando \(money(ahorroMensual))/mes")
                         .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                 } else {
-                    Text("—").font(.system(size: 26, weight: .black)).foregroundStyle(Palette.textFaint)
+                    Text("—").font(.brand(26, .black)).foregroundStyle(Palette.textFaint)
                     Text(stats.income > 0 ? "Este mes no queda ahorro para la meta"
                                           : "Registra ingresos para proyectar")
                         .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
@@ -820,7 +817,7 @@ struct CategoryBreakdown: View {
         FinCard(padding: 24) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("En qué se va").font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.text)
+                    Text("En qué se va").font(.brand(17, .bold)).foregroundStyle(Palette.text)
                     Text(title).microLabelStyle(Palette.textFaint, size: 9)
                     Spacer()
                     Text(Money.format(stats.spent, doc: doc))

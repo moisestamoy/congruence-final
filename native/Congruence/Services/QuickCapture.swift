@@ -223,13 +223,13 @@ private struct QuickCaptureView: View {
                 ZStack(alignment: .leading) {
                     if text.isEmpty {
                         Text("¿Qué no quieres seguir sosteniendo?")
-                            .font(.system(size: 19, design: .serif))
+                            .font(.brand(19))
                             .foregroundStyle(Palette.textFaint.opacity(0.8))
                             .allowsHitTesting(false)
                     }
                     TextField("", text: $text)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 19, design: .serif))
+                        .font(.brand(19))
                         .foregroundStyle(Palette.text)
                         .focused($focused)
                         .onSubmit { onSave(text, false) }

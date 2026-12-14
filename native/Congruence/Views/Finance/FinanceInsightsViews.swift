@@ -325,7 +325,7 @@ struct FinanceWeekPanel: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Para esta semana").font(.system(size: 12)).foregroundStyle(Palette.textFaint)
-                    Text(w.action).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text)
+                    Text(w.action).font(.brand(15, .medium)).foregroundStyle(Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 14)
@@ -356,7 +356,7 @@ struct FinanceCushionPanel: View {
                                    .foregroundColor(Palette.textMuted))
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(String(format: "%.1f", c.months).replacingOccurrences(of: ".", with: ","))
-                        .font(.system(size: 25, weight: .semibold)).monospacedDigit()
+                        .font(.brand(25, .semibold)).monospacedDigit()
                         .foregroundStyle(c.months < 1 ? FinPalette.expense : Palette.text)
                     Text(c.months == 1 ? "mes cubierto" : "meses cubiertos")
                         .font(.system(size: 13)).foregroundStyle(Palette.textMuted)

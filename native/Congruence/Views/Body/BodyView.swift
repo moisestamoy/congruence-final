@@ -90,7 +90,7 @@ struct BodyView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Palette.textMuted)
                 Text("Cuerpo")
-                    .font(.system(size: 34, weight: .black))
+                    .font(.brand(34, .black))
                     .tracking(-0.8)
                     .foregroundStyle(Palette.text)
             }
@@ -124,7 +124,7 @@ struct BodyView: View {
 
     private var empty: some View {
         Text("WHOOP todavía no mandó datos. Cuando lleguen, aquí vas a ver cómo llega tu cuerpo.")
-            .font(.system(size: 15, weight: .light, design: .serif))
+            .font(.brand(15, .regular))
             .italic()
             .foregroundStyle(Palette.textFaint)
             .frame(maxWidth: .infinity)
@@ -167,13 +167,13 @@ struct BodyView: View {
             Text(esHoy ? "Cómo llegas hoy" : "Tu último dato")
                 .microLabelStyle(color, size: 10)
             Text(titular(dia.recovery))
-                .font(.system(size: isCompact ? 24 : 30, weight: .heavy))
+                .font(.brand(isCompact ? 24 : 30, .heavy))
                 .tracking(-0.6)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let frase = lectura?.phrase, !frase.isEmpty {
                 Text(frase)
-                    .font(.system(size: 14, weight: .regular, design: .serif))
+                    .font(.system(size: 14, weight: .regular))
                     .italic()
                     .foregroundStyle(Palette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -253,7 +253,7 @@ struct BodyView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(semana.mean.map(m.text) ?? "–")
-                    .font(.system(size: 28, weight: .bold)).monospacedDigit()
+                    .font(.brand(28, .bold)).monospacedDigit()
                     .foregroundStyle(Palette.text)
                 Text(m.unit).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textFaint)
             }
@@ -445,7 +445,7 @@ struct BodyView: View {
         let semana = VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(actual?.activeDays ?? 0)")
-                    .font(.system(size: 44, weight: .heavy)).monospacedDigit()
+                    .font(.brand(44, .heavy)).monospacedDigit()
                     .foregroundStyle(Palette.text)
                 Text("de \(workoutGoal) esta semana")
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.textMuted)
@@ -562,7 +562,7 @@ struct BodyView: View {
             sectionTitle("Qué te mueve la aguja")
             if cruces.isEmpty {
                 Text("Todavía no hay días suficientes para comparar. Hacen falta al menos diez de cada lado.")
-                    .font(.system(size: 13, design: .serif)).italic()
+                    .font(.system(size: 13))
                     .foregroundStyle(Palette.textFaint)
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading)
                     .cardSurface(Radius.card)
@@ -618,12 +618,12 @@ struct BodyView: View {
     // MARK: - Piezas
 
     private func sectionTitle(_ t: String) -> some View {
-        Text(t).font(.system(size: 20, weight: .heavy)).tracking(-0.3).foregroundStyle(Palette.text)
+        Text(t).font(.brand(20, .heavy)).tracking(-0.3).foregroundStyle(Palette.text)
     }
 
     private func grande(_ valor: String, _ unidad: String, _ pie: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(valor).font(.system(size: 34, weight: .heavy)).monospacedDigit().foregroundStyle(Palette.text)
+            Text(valor).font(.brand(34, .heavy)).monospacedDigit().foregroundStyle(Palette.text)
             Text(unidad).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.textFaint)
             Text(pie).font(.system(size: 11)).foregroundStyle(Palette.textFaint).padding(.leading, 4)
         }
@@ -647,7 +647,7 @@ struct BodyView: View {
     private func dato(_ label: String, _ valor: String, _ pie: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).microLabelStyle(Palette.textFaint, size: 9)
-            Text(valor).font(.system(size: 22, weight: .bold)).monospacedDigit().foregroundStyle(Palette.text)
+            Text(valor).font(.brand(22, .bold)).monospacedDigit().foregroundStyle(Palette.text)
             if !pie.isEmpty {
                 Text(pie).font(.system(size: 11)).foregroundStyle(Palette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -730,12 +730,12 @@ struct BodyDial: View {
                 VStack(spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text(value)
-                            .font(.system(size: size * (lead ? 0.3 : 0.27), weight: .heavy))
+                            .font(.brand(size * (lead ? 0.3 : 0.27), .heavy))
                             .monospacedDigit()
                             .foregroundStyle(lead ? color : Palette.text)
                             .contentTransition(.numericText())
                         if !unit.isEmpty {
-                            Text(unit).font(.system(size: size * 0.1, weight: .bold)).foregroundStyle(Palette.textFaint)
+                            Text(unit).font(.brand(size * 0.1, .bold)).foregroundStyle(Palette.textFaint)
                         }
                     }
                 }

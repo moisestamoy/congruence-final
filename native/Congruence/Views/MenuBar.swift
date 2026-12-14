@@ -63,7 +63,7 @@ struct MenuBarContent: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(today < 0 ? "En pausa" : "\(today)%")
-                .font(.system(size: 22, weight: .black, design: .rounded))
+                .font(.brand(22, .black))
                 .foregroundStyle(Palette.text)
                 .monospacedDigit()
             Text("congruencia hoy")
@@ -83,8 +83,6 @@ struct MenuBarContent: View {
                     VStack(spacing: 5) {
                         Text(t.label)
                             .font(.system(size: 10, weight: .bold))
-                            .tracking(1.4)
-                            .textCase(.uppercase)
                             .foregroundStyle(tab == t ? Palette.text : Palette.textFaint)
                         Rectangle()
                             .fill(tab == t ? Palette.text.opacity(0.4) : .clear)
@@ -196,7 +194,7 @@ private struct MenuBarHabits: View {
         let lista = store.habits
         if lista.isEmpty {
             Text("Todavía no tienes hábitos.")
-                .font(.system(size: 13, weight: .light, design: .serif))
+                .font(.system(size: 13, weight: .regular))
                 .italic()
                 .foregroundStyle(Palette.textFaint)
                 .frame(maxWidth: .infinity)
@@ -267,7 +265,7 @@ private struct MenuBarHabitRow: View {
                 HStack(spacing: 6) {
                     stepButton("minus") { setValue(max(0, (log?.value ?? 0) - step)) }
                     Text("\(Int(log?.value ?? 0))/\(Int(habit.goal))")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(done ? tint : Palette.textFaint)
                         .frame(minWidth: 40, alignment: .trailing)
                     stepButton("plus") { setValue((log?.value ?? 0) + step) }
@@ -354,7 +352,7 @@ private struct MenuBarNotes: View {
 
             if notas.isEmpty {
                 Text("Hoy todavía no escribiste nada.")
-                    .font(.system(size: 13, weight: .light, design: .serif))
+                    .font(.system(size: 13, weight: .regular))
                     .italic()
                     .foregroundStyle(Palette.textFaint)
                     .frame(maxWidth: .infinity)
@@ -371,7 +369,7 @@ private struct MenuBarNotes: View {
                                         .lineLimit(1)
                                     Spacer()
                                     Text(DateFormatter.es("HH:mm").string(from: nota.date))
-                                        .font(.system(size: 10, design: .monospaced))
+                                        .font(.system(size: 10).monospacedDigit())
                                         .foregroundStyle(Palette.textFaint)
                                 }
                                 if nota.content != nota.title && !nota.content.isEmpty {

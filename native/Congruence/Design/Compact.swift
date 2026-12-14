@@ -127,7 +127,7 @@ struct PhoneTabBar: View {
         .padding(.horizontal, 14)
         .padding(.bottom, 4)
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: selection.hasPlus)
-        .sensoryFeedback(.impact(weight: .light), trigger: selection)
+        .sensoryFeedback(.impact(weight: .regular), trigger: selection)
         .sensoryFeedback(.selection, trigger: hovered)
         .sensoryFeedback(.impact(weight: .medium), trigger: plusPressed)
         .sheet(isPresented: $startingOver) {
@@ -221,7 +221,7 @@ struct PhoneTabBar: View {
             VStack(spacing: 3) {
                 Image(systemName: section.symbol)
                     .symbolVariant(activa ? .fill : .none)
-                    .font(.system(size: 18, weight: activa ? .semibold : .regular))
+                    .font(.brand(18, activa ? .semibold : .regular))
                     .symbolEffect(.bounce, value: activa)
                     .frame(height: 22)
                 Text(section.shortLabel)
@@ -250,7 +250,7 @@ struct PhoneTabBar: View {
 
     private var plusButton: some View {
         Image(systemName: "plus")
-            .font(.system(size: 22, weight: .medium))
+            .font(.brand(22, .medium))
             .foregroundStyle(Palette.text)
             .frame(width: 64, height: 64)
             .glassCircle()
@@ -298,7 +298,7 @@ struct PhoneTabBar: View {
                         .background(Palette.accent.opacity(0.14), in: Circle())
                 } else {
                     Image(systemName: "person.crop.circle")
-                        .font(.system(size: 22, weight: .regular))
+                        .font(.brand(22, .regular))
                         .foregroundStyle(Palette.textMuted)
                 }
             }

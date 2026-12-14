@@ -15,6 +15,7 @@ struct CongruenceApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        BrandFont.register()
         let arranque = Perf.now()
         Perf.watchStalls()
         defer { Perf.note("arranque: stores listos", since: arranque) }

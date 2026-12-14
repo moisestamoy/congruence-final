@@ -79,7 +79,7 @@ struct NoteComposer: View {
             } else {
                 if let answering {
                     Text(answering)
-                        .font(.system(size: 12, design: .serif))
+                        .font(.system(size: 12))
                         .italic()
                         .foregroundStyle(Palette.textFaint)
                         .padding(.horizontal, 17)
@@ -226,7 +226,7 @@ struct NoteComposer: View {
                     let frase = DiaryPrompt.openings[openingIndex % DiaryPrompt.openings.count]
                     Button { content = frase.replacingOccurrences(of: "…", with: " ") } label: {
                         Text(frase)
-                            .font(.system(size: 13, design: .serif))
+                            .font(.system(size: 13))
                             .italic()
                             .foregroundStyle(Palette.textMuted)
                             .contentShape(Rectangle())
@@ -251,7 +251,7 @@ struct NoteComposer: View {
         return VStack(alignment: .leading, spacing: 10) {
             let q = lista[i]
             Text(q.question)
-                .font(.system(size: 15, design: .serif))
+                .font(.brand(15))
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(i)
@@ -295,7 +295,7 @@ struct NoteComposer: View {
             writing = true
         } label: {
             Text(texto)
-                .font(.system(size: 11, design: .serif))
+                .font(.system(size: 11))
                 .italic()
                 .foregroundStyle(Palette.textMuted)
                 .padding(.horizontal, 10)
@@ -331,7 +331,7 @@ struct NoteComposer: View {
                 // La recompensa no es "cumplí con el diario". Es que ya no
                 // tienes que seguir sosteniendo eso tú.
                 Text("Quedó fuera de tu cabeza.")
-                    .font(.system(size: 13, weight: .semibold, design: .serif))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.positive.opacity(0.9))
                 Spacer()
                 Button("Revisar mi día") {
@@ -475,13 +475,13 @@ struct NoteComposer: View {
                     .microLabelStyle(Palette.textFaint, size: 9)
             }
             Text(prompt.text)
-                .font(.system(size: 15, weight: .semibold, design: .serif))
+                .font(.brand(15, .semibold))
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let promise = prompt.promise {
                 Text("“\(promise)”")
-                    .font(.system(size: 13, design: .serif))
+                    .font(.system(size: 13))
                     .italic()
                     .foregroundStyle(Palette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -643,12 +643,12 @@ struct NoteCard: View {
                     NoteField(placeholder: "Sin título", text: $title, size: 15, weight: .bold)
                 } else {
                     Text(note.title.isEmpty ? "Sin título" : note.title)
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.brand(15, .bold))
                         .foregroundStyle(Palette.text)
                 }
                 Spacer(minLength: 10)
                 Text(DateFormatter.es("d MMM yyyy · HH:mm").string(from: note.date))
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(Palette.textFaint)
             }
 
@@ -732,13 +732,13 @@ struct NoteField: View {
         ZStack(alignment: .leading) {
             if text.isEmpty {
                 Text(placeholder)
-                    .font(.system(size: size, weight: weight))
+                    .font(.brand(size, weight))
                     .foregroundStyle(Palette.textFaint.opacity(0.7))
                     .allowsHitTesting(false)
             }
             TextField("", text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: size, weight: weight))
+                .font(.brand(size, weight))
                 .foregroundStyle(Palette.text)
         }
     }

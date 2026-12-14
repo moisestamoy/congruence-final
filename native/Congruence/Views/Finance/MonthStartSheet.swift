@@ -35,7 +35,7 @@ struct MonthStartBanner: View {
             let mes = FinDate.monthTitle(t.year, t.month).components(separatedBy: " ").first ?? ""
             HStack(spacing: 14) {
                 Image(systemName: "calendar.badge.plus")
-                    .font(.system(size: 15))
+                    .font(.brand(15))
                     .foregroundStyle(FinPalette.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Prepara \(mes.lowercased())")
@@ -115,7 +115,7 @@ struct MonthStartSheet: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Text("Prepara \(monthName)")
-                    .font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.text)
+                    .font(.brand(20, .bold)).foregroundStyle(Palette.text)
                 Spacer()
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { i in
@@ -185,7 +185,7 @@ struct MonthStartSheet: View {
     private var balanceStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(isFuture ? "¿Con cuánto empiezas \(monthName)?" : "¿Cuánto tienes hoy?")
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.text)
+                .font(.brand(16, .semibold)).foregroundStyle(Palette.text)
             Text(isFuture
                  ? "Lo que vas a tener en tus cuentas el día 1. Si no lo sabes exacto, pon una estimación y el 1 lo corriges en \"Saldo actual\"."
                  : "Lo que tienes ahora en tus cuentas, sumado. Es el punto de partida de todo lo demás.")
@@ -224,7 +224,7 @@ struct MonthStartSheet: View {
         let dias = FinanceEngine.daysIn(target.year, target.month)
         return VStack(alignment: .leading, spacing: 12) {
             Text("¿Cuánto para el día a día?")
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.text)
+                .font(.brand(16, .semibold)).foregroundStyle(Palette.text)
             Text("Comida, transporte, salidas: lo que no es fijo. Es tu presupuesto variable del mes.")
                 .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                 .fixedSize(horizontal: false, vertical: true)
@@ -240,7 +240,7 @@ struct MonthStartSheet: View {
                            type: FlowType) -> some View {
         let yaCargados = existing.filter { $0.type == type }
         return VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.text)
+            Text(title).font(.brand(16, .semibold)).foregroundStyle(Palette.text)
             Text(hint).font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                 .fixedSize(horizontal: false, vertical: true)
 

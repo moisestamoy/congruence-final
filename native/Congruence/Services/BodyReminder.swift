@@ -129,7 +129,7 @@ struct BodyReminderSheet: View {
     var body: some View {
         let hora = BodyReminder.bedtime(whoop: whoop, habits: habits)
         VStack(alignment: .leading, spacing: 20) {
-            Text("Avisos de Cuerpo").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.text)
+            Text("Avisos de Cuerpo").font(.brand(20, .bold)).foregroundStyle(Palette.text)
             interruptor("Cómo llegas, por la mañana",
                         "Cuando WHOOP manda tu recuperación: el número, el sueño y una línea. Una vez al día, y solo antes de las 14:00.",
                         $brief)

@@ -111,7 +111,7 @@ struct HabitReminderSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Recordatorio").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.text)
+            Text("Recordatorio").font(.brand(20, .bold)).foregroundStyle(Palette.text)
             Text("Una notificación a la hora que elijas, sólo los días en que todavía no marcaste nada. Si ya marcaste algo, no aparece.")
                 .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
                 .fixedSize(horizontal: false, vertical: true)

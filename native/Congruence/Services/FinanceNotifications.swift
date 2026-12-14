@@ -288,7 +288,7 @@ struct FinanceReminderSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Avisos").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.text)
+            Text("Avisos").font(.brand(20, .bold)).foregroundStyle(Palette.text)
 
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("¿Gastaste algo hoy?", isOn: Binding(get: { enabled },

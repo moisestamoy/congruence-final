@@ -118,7 +118,7 @@ struct FinanceFigures: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.textMuted)
             Text(value)
-                .font(.system(size: isCompact ? 21 : 25, weight: .semibold))
+                .font(.brand(isCompact ? 21 : 25, .semibold))
                 .monospacedDigit()
                 .tracking(-0.4)
                 .foregroundStyle(color)
@@ -495,9 +495,9 @@ struct OverviewHeader: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text)
+                Text(title).font(.brand(17, .semibold)).foregroundStyle(Palette.text)
                 Spacer()
-                trailing.font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                trailing.font(.brand(15, .semibold)).monospacedDigit()
                     .foregroundColor(Palette.text)
             }
             .padding(.bottom, 12)

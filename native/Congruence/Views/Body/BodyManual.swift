@@ -23,7 +23,7 @@ struct BodyManualSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Composición")
-                .font(.system(size: 20, weight: .heavy)).tracking(-0.3).foregroundStyle(Palette.text)
+                .font(.brand(20, .heavy)).tracking(-0.3).foregroundStyle(Palette.text)
             if isCompact {
                 VStack(spacing: 14) { weightCard; foodCard; measuresCard }
             } else {
@@ -61,7 +61,7 @@ struct BodyManualSection: View {
                 HStack(alignment: .firstTextBaseline, spacing: 16) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(kg(ultimo.kg))
-                            .font(.system(size: isCompact ? 38 : 44, weight: .heavy)).monospacedDigit()
+                            .font(.brand(isCompact ? 38 : 44, .heavy)).monospacedDigit()
                             .foregroundStyle(Palette.text)
                         Text("kg").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.textFaint)
                     }
@@ -158,7 +158,7 @@ struct BodyManualSection: View {
             cardHeader("fork.knife", "Alimentación", Self.foodTint, "Anotar hoy") { editing = .food }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(hoy.protein.map { "\(Int($0.rounded()))" } ?? "–")
-                    .font(.system(size: 30, weight: .heavy)).monospacedDigit().foregroundStyle(Palette.text)
+                    .font(.brand(30, .heavy)).monospacedDigit().foregroundStyle(Palette.text)
                 Text(meta.map { "de \(Int($0.rounded())) g de proteína" } ?? "g de proteína hoy")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.textMuted)
                 Spacer()
@@ -187,7 +187,7 @@ struct BodyManualSection: View {
                 }
             }
             if let nota = hoy.note, !nota.isEmpty {
-                Text(nota).font(.system(size: 12, design: .serif)).italic()
+                Text(nota).font(.system(size: 12))
                     .foregroundStyle(Palette.textMuted).lineLimit(3)
             }
         }
@@ -266,7 +266,7 @@ struct BodyManualSection: View {
     }
 
     private func hint(_ t: String) -> some View {
-        Text(t).font(.system(size: 13, design: .serif)).italic()
+        Text(t).font(.system(size: 13))
             .foregroundStyle(Palette.textFaint).fixedSize(horizontal: false, vertical: true)
     }
 }

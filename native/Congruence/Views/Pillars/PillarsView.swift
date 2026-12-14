@@ -78,7 +78,7 @@ struct PillarsView: View {
             .accessibilityLabel("Volver a Hábitos")
 
             Text("Pilares")
-                .font(.system(size: 30, weight: .black))
+                .font(.brand(30, .black))
                 .tracking(-0.8)
                 .foregroundStyle(Palette.text)
             Spacer()
@@ -96,7 +96,7 @@ struct PillarsView: View {
             .frame(maxWidth: 420)
 
             Text(String(format: "%.1f", pillars.average))
-                .font(.system(size: isCompact ? 56 : 72, weight: .heavy))
+                .font(.brand(isCompact ? 56 : 72, .heavy))
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .foregroundStyle(Palette.accent)
@@ -153,14 +153,12 @@ struct PillarsView: View {
             HStack(spacing: 0) {
                 Circle().fill(Palette.accent).frame(width: 5, height: 5).padding(.trailing, 8)
                 Text("Hoy")
-                    .font(.system(size: 15, weight: .bold))
-                    .tracking(1.8)
-                    .textCase(.uppercase)
+                    .font(.brand(15, .bold))
                     .foregroundStyle(Palette.text)
                 Spacer()
                 Text(DateFormatter.es("d MMM").string(from: HabitDay.current())
                      + (activos.isEmpty ? "" : " · \(hechos)/\(activos.count)"))
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(!activos.isEmpty && hechos == activos.count ? Palette.accent : Palette.textMuted)
                     .contentTransition(.numericText())
                     .animation(.smooth(duration: 0.3), value: hechos)
@@ -229,8 +227,6 @@ struct PillarsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(esDomingo ? "Hoy toca revisar la semana" : "Revisión de la semana")
                     .font(.system(size: 13, weight: .bold))
-                    .tracking(1.4)
-                    .textCase(.uppercase)
                     .foregroundStyle(Palette.text)
                 Text((ultima.map { "Última: \(DateFormatter.es("d 'de' MMMM").string(from: FinDate.date($0.date))). " } ?? "Aún no hay ninguna. ")
                      + "Tus puntajes pasan a ser tu punto de partida.")
@@ -242,8 +238,6 @@ struct PillarsView: View {
             Button { reviewing = true } label: {
                 Text("Revisar")
                     .font(.system(size: 11, weight: .bold))
-                    .tracking(1.2)
-                    .textCase(.uppercase)
                     .foregroundStyle(esDomingo ? Palette.onAccent : Palette.text)
                     .padding(.horizontal, 16)
                     .frame(height: 34)
@@ -308,9 +302,7 @@ private struct PillarRow: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(id.label)
-                            .textCase(.uppercase)
                             .font(.system(size: 12, weight: .bold))
-                            .tracking(1.1)
                             .foregroundStyle(done ? Palette.accent : Palette.text)
                         Text(subtitle)
                             .font(.system(size: 11))
@@ -333,10 +325,10 @@ private struct PillarRow: View {
                     VStack(alignment: .trailing, spacing: 1) {
                         (Text("\(pillar.scoreA)").foregroundStyle(Palette.text)
                          + Text(" → \(pillar.scoreB)").foregroundStyle(Palette.textFaint))
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         if delta != 0 {
                             Text(delta > 0 ? "+\(delta)" : "\(delta)")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .font(.system(size: 9, weight: .bold).monospacedDigit())
                                 .foregroundStyle(delta > 0 ? Palette.positive : Palette.negative)
                         }
                     }
@@ -649,8 +641,6 @@ private struct NightClosePanel: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("Cierre del día")
                         .font(.system(size: 13, weight: .bold))
-                        .tracking(1.4)
-                        .textCase(.uppercase)
                         .foregroundStyle(Palette.text)
                     Text(escrito ? "guardado" : isOpen ? "tres respuestas cortas" : "para la noche")
                         .font(.system(size: 11))
@@ -724,10 +714,10 @@ private struct WeeklyThemePanel: View {
 
         VStack(alignment: .leading, spacing: 0) {
             Text("semana \(semana + 1)/4 · \(quedan == 1 ? "último día" : "quedan \(quedan) días")")
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(Palette.textFaint)
             Text(tema.0)
-                .font(.system(size: 24, weight: .black))
+                .font(.brand(24, .black))
                 .tracking(-0.5)
                 .foregroundStyle(Palette.text)
                 .padding(.top, 4)
@@ -736,7 +726,7 @@ private struct WeeklyThemePanel: View {
                 ForEach(Array(tema.1.enumerated()), id: \.offset) { i, paso in
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Text(String(format: "%02d", i + 1))
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(size: 11).monospacedDigit())
                             .foregroundStyle(Palette.accent)
                         Text(paso)
                             .font(.system(size: 13))
@@ -780,9 +770,7 @@ private struct WeeklyReviewSheet: View {
                     ForEach(PillarId.allCases, id: \.self) { id in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(id.label)
-                                .textCase(.uppercase)
                                 .font(.system(size: 12, weight: .bold))
-                                .tracking(1.1)
                                 .foregroundStyle(Palette.text)
                             ScoreScale(value: Binding(
                                 get: { scores[id] ?? pillars.pillar(id).scoreA },

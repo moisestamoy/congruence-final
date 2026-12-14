@@ -29,7 +29,7 @@ struct DiaryView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Palette.textMuted)
                 Text("Diario")
-                    .font(.system(size: isCompact ? 30 : 34, weight: .black))
+                    .font(.brand(isCompact ? 30 : 34, .black))
                     .tracking(-0.8)
                     .foregroundStyle(Palette.text)
             }
@@ -193,10 +193,10 @@ struct DiaryView: View {
             // La fecha gira como la hoja de un calendario de escritorio.
             ZStack(alignment: .leading) {
                 (Text(dayLabel)
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.brand(20, .bold))
                     .foregroundStyle(Palette.text)
                     + Text(isToday ? ", \(DateFormatter.es("d 'de' MMMM").string(from: diaryDay))" : "")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.brand(20, .bold))
                     .foregroundStyle(Palette.textFaint))
                     .id(HabitDay.key(diaryDay))
                     .transition(reduceMotion ? .opacity : .pageFlip(forward: flipForward))
@@ -208,8 +208,6 @@ struct DiaryView: View {
                 Button("Hoy") { withAnimation { diaryDay = HabitDay.current() } }
                     .buttonStyle(.pressable)
                     .font(.system(size: 10, weight: .bold))
-                    .tracking(1)
-                    .textCase(.uppercase)
                     .foregroundStyle(Palette.accent)
                     .padding(.horizontal, 10)
                     .frame(height: 24)
@@ -257,7 +255,7 @@ struct DiaryView: View {
     private func empty(_ text: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(text)
-                .font(.system(size: 17, weight: .light, design: .serif))
+                .font(.brand(17, .regular))
                 .italic()
                 .foregroundStyle(Palette.textFaint)
                 .frame(maxWidth: .infinity)

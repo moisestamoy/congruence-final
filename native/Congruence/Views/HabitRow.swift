@@ -49,9 +49,7 @@ struct HabitRow: View {
             }
 
             Text(plain ? habit.title.unshouted : habit.title)
-                .textCase(plain ? nil : .uppercase)
                 .font(.system(size: plain ? 16 : 12, weight: plain ? .semibold : .bold))
-                .tracking(plain ? 0 : 1.1)
                 .foregroundStyle(weeklyMet && !isDone ? Palette.textFaint : statusColor)
                 .lineLimit(1)
                 // El tachado corre después de que los segmentos de la semana
@@ -113,7 +111,7 @@ struct HabitRow: View {
         .animation(.smooth(duration: 0.3), value: isDone)
         .animation(.easeInOut(duration: 0.8), value: isPaused)
         // Un toque suave al marcar: en el iPhone vibra, en la Mac el trackpad.
-        .sensoryFeedback(.impact(weight: .light), trigger: isDone)
+        .sensoryFeedback(.impact(weight: .regular), trigger: isDone)
         .onChange(of: isDone) { _, hecho in
             guard hecho, !reduceMotion else { return }
             burst = false
@@ -256,7 +254,7 @@ struct HabitRow: View {
             .animation(.spring(response: 0.45, dampingFraction: 0.75), value: weeklyMet)
             .animation(.smooth(duration: 0.3), value: weekCount)
             Text("\(min(weekCount, target))/\(target)")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .fixedSize()
                 .foregroundStyle(weeklyMet ? tint : Palette.textFaint)
         }

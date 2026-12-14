@@ -67,7 +67,7 @@ struct AccountsEditor: View {
                 if !rows.isEmpty {
                     Text("Total ").font(.system(size: 11)).foregroundStyle(Palette.textFaint)
                     + Text(Money.format(AccountRow.total(rows), doc: doc))
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .font(.system(size: 13, weight: .bold).monospacedDigit())
                         .foregroundStyle(Palette.text)
                 }
             }

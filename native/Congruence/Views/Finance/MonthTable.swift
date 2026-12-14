@@ -123,20 +123,18 @@ struct MonthTable: View {
             if isCompact {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(numero)
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .font(.system(size: 13, weight: .bold).monospacedDigit())
                         .foregroundStyle(isToday ? FinPalette.daily : Palette.textFaint)
                     Text(nombre)
                         .font(.system(size: 7, weight: .bold))
-                        .tracking(0.6)
                         .foregroundStyle(Palette.textFaint.opacity(0.8))
                 }
             } else {
                 Text(numero)
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .font(.system(size: 13, weight: .bold).monospacedDigit())
                     .foregroundStyle(isToday ? FinPalette.daily : Palette.textFaint)
                 Text(nombre)
                     .font(.system(size: 10, weight: .bold))
-                    .tracking(1)
                     .foregroundStyle(Palette.textFaint.opacity(0.8))
             }
 
@@ -158,7 +156,7 @@ struct MonthTable: View {
             // Tocar el saldo explica de dónde sale, para compararlo con el banco.
             Button { explaining = day.date } label: {
                 Text((day.balance < 0 ? "-" : "") + Money.format(day.balance, doc: doc))
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .font(.system(size: 13, weight: .bold).monospacedDigit())
                     .foregroundStyle(day.balance >= 0 ? FinPalette.accent : FinPalette.expense)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -194,7 +192,7 @@ struct MonthTable: View {
             Group {
                 if value > 0 {
                     Text(Self.plain(value))
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
                         .foregroundStyle(color)
                 } else {
                     Text("+").font(.system(size: 10)).foregroundStyle(color.opacity(0.25))
@@ -245,7 +243,7 @@ private struct DailyBudgetCell: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(MonthTable.plain(value))
-                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .font(.system(size: 13, weight: .medium).monospacedDigit())
                 .foregroundStyle(Palette.text.opacity(0.5))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -260,7 +258,7 @@ private struct DailyBudgetCell: View {
                             Image(systemName: "arrow.uturn.backward")
                                 .font(.system(size: 8, weight: .bold))
                         } else {
-                            Text("0").font(.system(size: 10, weight: .bold, design: .monospaced))
+                            Text("0").font(.system(size: 10, weight: .bold).monospacedDigit())
                         }
                     }
                     .foregroundStyle(FinPalette.daily)
@@ -361,7 +359,7 @@ private struct BalanceWhy: View {
                 .foregroundStyle(bold ? Palette.text : Palette.textMuted)
             Spacer(minLength: 8)
             Text((value < 0 ? "-" : "") + Money.format(abs(value), doc: doc))
-                .font(.system(size: 12, weight: bold ? .bold : .medium, design: .monospaced))
+                .font(.system(size: 12, weight: bold ? .bold : .medium).monospacedDigit())
                 .foregroundStyle(color)
         }
     }
@@ -383,8 +381,6 @@ struct StatusBadge: View {
             Circle().fill(color).frame(width: 6, height: 6)
             Text(status.label)
                 .font(.system(size: 9, weight: .bold))
-                .tracking(1.2)
-                .textCase(.uppercase)
                 .lineLimit(1)
                 .fixedSize()
         }

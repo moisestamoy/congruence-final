@@ -81,7 +81,7 @@ struct StatsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.textMuted)
             Text("Estadísticas")
-                .font(.system(size: 34, weight: .black))
+                .font(.brand(34, .black))
                 .tracking(-0.8)
                 .foregroundStyle(Palette.text)
         }
@@ -121,7 +121,7 @@ struct StatsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).microLabelStyle(Palette.textFaint, size: 9)
             Text(value)
-                .font(.system(size: isCompact ? 24 : 30, weight: .black))
+                .font(.brand(isCompact ? 24 : 30, .black))
                 .monospacedDigit()
                 .foregroundStyle(accent ? Palette.accent : Palette.text)
                 .contentTransition(.numericText())
@@ -189,20 +189,18 @@ struct StatsView: View {
                             }
                             Text(s.habit.title)
                                 .font(.system(size: 12, weight: .bold))
-                                .tracking(1)
-                                .textCase(.uppercase)
                                 .foregroundStyle(Palette.text)
                                 .lineLimit(1)
                             Spacer(minLength: 10)
                             sparkline(s.sparkline, tint: .tint(s.habit.color))
                             VStack(alignment: .trailing, spacing: 1) {
                                 Text("racha \(s.currentStreak) · récord \(s.recordStreak)")
-                                    .font(.system(size: 9, design: .monospaced))
+                                    .font(.system(size: 9).monospacedDigit())
                                     .foregroundStyle(Palette.textFaint)
                             }
                             .frame(width: 118, alignment: .trailing)
                             Text("\(s.rate)%")
-                                .font(.system(size: 15, weight: .bold))
+                                .font(.brand(15, .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(s.rate >= 70 ? Palette.positive
                                                  : s.rate >= 40 ? Palette.warning : Palette.textMuted)
@@ -226,13 +224,11 @@ struct StatsView: View {
                 }
                 Text(s.habit.title)
                     .font(.system(size: 12, weight: .bold))
-                    .tracking(1)
-                    .textCase(.uppercase)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("\(s.rate)%")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.brand(15, .bold))
                     .monospacedDigit()
                     .foregroundStyle(s.rate >= 70 ? Palette.positive
                                      : s.rate >= 40 ? Palette.warning : Palette.textMuted)
@@ -241,7 +237,7 @@ struct StatsView: View {
                 sparkline(s.sparkline, tint: .tint(s.habit.color))
                 Spacer()
                 Text("racha \(s.currentStreak) · récord \(s.recordStreak)")
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(.system(size: 9).monospacedDigit())
                     .foregroundStyle(Palette.textFaint)
             }
         }
@@ -282,7 +278,7 @@ struct StatsView: View {
         if e.allDays.count < 7 || e.habits.isEmpty {
             section("Patrones") {
                 Text("Aparecen con una semana de historial. Llevas \(e.allDays.count) día\(e.allDays.count == 1 ? "" : "s").")
-                    .font(.system(size: 13, design: .serif))
+                    .font(.system(size: 13))
                     .italic()
                     .foregroundStyle(Palette.textFaint)
                     .padding(.vertical, 6)
@@ -351,7 +347,7 @@ struct StatsView: View {
                             .frame(height: built ? max(4, CGFloat(v) * 0.8) : 4)
                             .animation(.spring(response: 0.5, dampingFraction: 0.72)
                                 .delay(Double(i) * 0.08), value: built)
-                        Text("\(v)%").font(.system(size: 9, design: .monospaced))
+                        Text("\(v)%").font(.system(size: 9).monospacedDigit())
                             .foregroundStyle(Palette.textFaint)
                     }
                     .frame(maxWidth: .infinity)
@@ -371,7 +367,7 @@ struct StatsView: View {
             card {
                 Text("Pausas").microLabelStyle(Palette.textFaint, size: 9)
                 Text("\(hab.icon ?? "") \(hab.title.unshouted)")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.brand(15, .bold))
                     .foregroundStyle(Palette.text)
                 Text("el que más pausas tuvo (\(hab.count))")
                     .font(.system(size: 11)).foregroundStyle(Palette.textMuted)
@@ -391,7 +387,7 @@ struct StatsView: View {
         card {
             Text(label).microLabelStyle(Palette.textFaint, size: 9)
             Text(value)
-                .font(.system(size: 18, weight: .bold))
+                .font(.brand(18, .bold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
             Text(sub).font(.system(size: 11)).foregroundStyle(Palette.textMuted)
@@ -416,7 +412,7 @@ struct StatsView: View {
 
     private var empty: some View {
         Text("Todavía no hay registros. Marca un hábito hoy y esto empieza a llenarse.")
-            .font(.system(size: 15, weight: .light, design: .serif))
+            .font(.brand(15, .regular))
             .italic()
             .foregroundStyle(Palette.textFaint)
             .frame(maxWidth: .infinity)

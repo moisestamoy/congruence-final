@@ -41,6 +41,25 @@ private struct RingTrack: Shape {
     }
 }
 
+/// El centro del símbolo: un disco con dos ojos ovalados. Se rellena con
+/// la regla par-impar para que los ojos queden huecos.
+struct RingFace: Shape {
+    func path(in rect: CGRect) -> Path {
+        let r = min(rect.width, rect.height) / 2
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        // Proporciones de la retícula de 64: disco de radio 14, ojos a 5 del
+        // centro, de 2,6 por 4,4.
+        let k = r / 14
+        var path = Path()
+        path.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+        for dx in [-5.0, 5.0] {
+            path.addEllipse(in: CGRect(x: c.x + dx * k - 2.6 * k, y: c.y - 4.4 * k,
+                                       width: 5.2 * k, height: 8.8 * k))
+        }
+        return path
+    }
+}
+
 /// Los tres anillos concéntricos. Es el concepto de la app, no un adorno:
 /// mismas proporciones y opacidades que la versión web.
 struct CongruenceRing: View {
@@ -64,9 +83,12 @@ struct CongruenceRing: View {
     /// crecer. Escalar una figura vectorial además no pierde nitidez.
     private static let nominal: CGFloat = 400
 
-    private static let baseRadius = nominal * 0.4
-    private static let step = nominal * 0.09
-    private static let stroke = nominal * 0.058
+    /// La geometría del símbolo de la marca, en su retícula de 64: un disco
+    /// con dos ojos y tres anillos que se afinan hacia afuera. `unit` la
+    /// lleva al tamaño nominal de modo que el anillo de afuera termine donde
+    /// terminaba el de antes (el 40 % del lienzo más medio trazo).
+    private static let unit = nominal * 0.429 / 30.5
+    private static let baseRadius = unit * 29.5
 
     private var colors: LevelColors { LevelColors.forLevel(level) }
 
@@ -77,32 +99,28 @@ struct CongruenceRing: View {
 
     @Environment(\.colorScheme) private var scheme
 
-    /// Sobre negro, un arco al 20 % todavía brilla; sobre blanco es un gris
-    /// verdoso. En claro los de afuera llevan más cuerpo.
-    private var ringSpecs: [(radius: CGFloat, opacity: Double)] {
-        let claro = scheme == .light
-        return [
-            (Self.baseRadius, claro ? 0.38 : (level == 1 ? 0.2 : 0.3)),
-            (Self.baseRadius - Self.step, claro ? 0.68 : (level == 1 ? 0.5 : 0.6)),
-            (Self.baseRadius - Self.step * 2, 1.0)
+    /// De afuera hacia adentro: radio y grosor de cada anillo.
+    private var ringSpecs: [(radius: CGFloat, stroke: CGFloat)] {
+        [
+            (Self.unit * 29.5, Self.unit * 2),
+            (Self.unit * 25, Self.unit * 3),
+            (Self.unit * 19, Self.unit * 4)
         ]
     }
 
     var body: some View {
         ZStack {
-            // Resplandor ambiental detrás del anillo — crece con el nivel.
-            // Un gradiente con la caída de un círculo desenfocado: se ve
-            // igual y no se filtra una capa entera cada vez que el anillo
-            // se mueve.
-            SoftDisc(color: Palette.nightGlow(colors.primary, level >= 3 ? 0.18 : 0.08),
-                     diameter: Self.nominal * (level >= 3 ? 1.0 : 0.55),
-                     blur: Self.nominal * (level >= 3 ? 0.25 : 0.14))
-                .allowsHitTesting(false)
-            // El círculo de antes también recibía el toque: se conserva.
+            // Toda la superficie del anillo recibe el toque.
             Color.clear
-                .frame(width: Self.nominal * (level >= 3 ? 1.0 : 0.55),
-                       height: Self.nominal * (level >= 3 ? 1.0 : 0.55))
+                .frame(width: Self.baseRadius * 2, height: Self.baseRadius * 2)
                 .contentShape(Circle())
+
+            // El centro: el disco con los dos ojos. Los ojos son huecos de
+            // verdad, así se ve el fondo que haya detrás.
+            RingFace()
+                .fill(colors.primary, style: FillStyle(eoFill: true))
+                .frame(width: Self.unit * 28, height: Self.unit * 28)
+                .allowsHitTesting(false)
 
             ForEach(Array(ringSpecs.enumerated()), id: \.offset) { i, spec in
                 if spec.radius > 0 {
@@ -110,20 +128,13 @@ struct CongruenceRing: View {
                     let encendido = lit[2 - i]
                     ZStack {
                         RingTrack(radius: spec.radius)
-                            .stroke(colors.track, lineWidth: Self.stroke)
+                            .stroke(colors.track, lineWidth: spec.stroke)
 
                         RingArc(radius: spec.radius, progress: progress)
                             .stroke(
-                                colors.primary.opacity(encendido ? 1 : spec.opacity),
-                                style: StrokeStyle(lineWidth: Self.stroke, lineCap: .round)
+                                colors.primary.opacity(encendido ? 1 : 0.92),
+                                style: StrokeStyle(lineWidth: spec.stroke, lineCap: .round)
                             )
-                            .shadow(color: colors.glow, radius: colors.glowRadius)
-                            // Sobre blanco no hay resplandor: lo reemplaza una
-                            // sombra del color del anillo, sólo en el de adentro.
-                            .shadow(color: scheme == .light && i == 2 ? colors.primary.opacity(0.28) : .clear,
-                                    radius: 14, y: 8)
-                            .shadow(color: encendido ? colors.primary.opacity(0.8) : .clear,
-                                    radius: encendido ? 26 : 0)
                             // De adentro hacia afuera, con un rebote corto:
                             // el anillo interior llega primero.
                             .animation(.spring(response: 0.7, dampingFraction: 0.68)
@@ -135,7 +146,7 @@ struct CongruenceRing: View {
             // La onda del día completo: invisible hasta que el último anillo
             // se enciende, y entonces se abre y se apaga.
             Circle()
-                .stroke(colors.primary, lineWidth: Self.stroke * 0.35)
+                .stroke(colors.primary, lineWidth: Self.unit * 1.2)
                 .frame(width: Self.baseRadius * 2, height: Self.baseRadius * 2)
                 .keyframeAnimator(initialValue: Wave(), trigger: celebrate) { vista, w in
                     vista.scaleEffect(w.scale).opacity(w.opacity)
@@ -196,7 +207,7 @@ struct CongruenceDial: View {
 
             VStack(spacing: 8) {
                 Text(isPaused ? "—" : "\(max(percentage, 0))%")
-                    .font(.system(size: percentSize, weight: .bold))
+                    .font(.brand(percentSize, .bold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .animation(.smooth(duration: 0.5), value: percentage)
@@ -210,7 +221,7 @@ struct CongruenceDial: View {
 
             if let phrase {
                 Text("“\(phrase)”")
-                    .font(.system(size: 13, weight: .light, design: .serif))
+                    .font(.system(size: 13, weight: .regular))
                     .italic()
                     .foregroundStyle(Palette.textFaint)
                     .multilineTextAlignment(.center)

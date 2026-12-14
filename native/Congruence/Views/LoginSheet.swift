@@ -32,7 +32,7 @@ struct LoginSheet: View {
                 RingMark(size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Entra con tu cuenta")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.brand(17, .bold))
                         .foregroundStyle(Palette.text)
                     Text("La misma que usas en la web. Tus hábitos se sincronizan.")
                         .font(.system(size: 11))

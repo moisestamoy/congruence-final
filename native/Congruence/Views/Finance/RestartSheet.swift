@@ -48,7 +48,7 @@ struct RestartSheet: View {
                     .foregroundStyle(Self.indigo)
                     .frame(width: 30, height: 30)
                     .background(Self.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.inner))
-                Text("Opciones de reinicio").font(.system(size: 18, weight: .bold))
+                Text("Opciones de reinicio").font(.brand(18, .bold))
                     .foregroundStyle(Palette.text)
             }
 
@@ -195,7 +195,7 @@ struct RestartSheet: View {
         return Button { mode = tabMode } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 11, weight: .bold))
-                Text(title).font(.system(size: 11, weight: .bold)).tracking(1).textCase(.uppercase)
+                Text(title).font(.system(size: 11, weight: .bold))
             }
             .foregroundStyle(isActive ? color : Palette.textFaint)
             .frame(maxWidth: .infinity)

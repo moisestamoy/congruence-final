@@ -40,7 +40,7 @@ struct SavingsGoalsSheet: View {
         VStack(alignment: .leading, spacing: 22) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Metas de ahorro").font(.system(size: 20, weight: .bold))
+                    Text("Metas de ahorro").font(.brand(20, .bold))
                         .foregroundStyle(Palette.text)
                     Text("Construye tu patrimonio").font(.system(size: 12))
                         .foregroundStyle(Palette.textFaint)
@@ -80,7 +80,7 @@ struct SavingsGoalsSheet: View {
                 Text("Historial").microLabelStyle(Palette.textFaint, size: 9)
                 if doc.savingsEntries.isEmpty {
                     Text("Todavía no registraste aportes.")
-                        .font(.system(size: 12, design: .serif)).italic()
+                        .font(.system(size: 12))
                         .foregroundStyle(Palette.textFaint)
                         .padding(.vertical, 8)
                 } else {
@@ -122,7 +122,7 @@ struct SavingsGoalsSheet: View {
                 GoalRing(progress: progress)
                 VStack(spacing: 2) {
                     Text("\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: 22, weight: .black)).monospacedDigit()
+                        .font(.brand(22, .black)).monospacedDigit()
                         .foregroundStyle(Palette.text)
                     Text(Money.signed(saved, doc: doc)).font(.system(size: 10)).monospacedDigit()
                         .foregroundStyle(Palette.textFaint)
@@ -166,7 +166,7 @@ struct SavingsGoalsSheet: View {
     private func entryRow(_ entry: SavingsEntry) -> some View {
         HStack(spacing: 10) {
             Text(entry.parsedDate.map { DateFormatter.es("d MMM yyyy").string(from: $0) } ?? "")
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10).monospacedDigit())
                 .foregroundStyle(Palette.textFaint)
                 .frame(width: 88, alignment: .leading)
             Text(entry.note.isEmpty ? "Aporte" : entry.note)
@@ -237,7 +237,7 @@ struct CategoryBudgetsPanel: View {
 
                 if lista.isEmpty {
                     Text("Registra gastos con categoría para ver el desglose.")
-                        .font(.system(size: 12, design: .serif)).italic()
+                        .font(.system(size: 12))
                         .foregroundStyle(Palette.textFaint)
                 } else {
                     ForEach(lista, id: \.name) { fila in
@@ -546,7 +546,7 @@ struct AlertsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Alertas").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.text)
+                Text("Alertas").font(.brand(20, .bold)).foregroundStyle(Palette.text)
                 Spacer()
                 Button("Cerrar") { dismiss() }
                     .buttonStyle(.pressable)
@@ -557,7 +557,7 @@ struct AlertsSheet: View {
 
             if alerts.isEmpty {
                 Text("Nada que avisar en los meses que estás viendo.")
-                    .font(.system(size: 13, design: .serif)).italic()
+                    .font(.system(size: 13))
                     .foregroundStyle(Palette.textFaint)
                     .padding(.vertical, 20)
             } else {
@@ -768,7 +768,7 @@ struct DayCloseBanner: View {
     private func question(_ esHoy: Bool) -> some View {
         HStack(spacing: 12) {
             Image(systemName: esHoy ? "moon.stars" : "sunrise")
-                .font(.system(size: 15))
+                .font(.brand(15))
                 .foregroundStyle(FinPalette.daily)
             Text(esHoy ? "¿Hoy gastaste algo que no anotaste?" : "¿Ayer gastaste algo que no anotaste?")
                 .font(.system(size: 13, weight: .medium))
@@ -891,7 +891,7 @@ struct AllowanceStrip: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.textMuted)
             Text(Money.format(abs(a.today), doc: doc))
-                .font(.system(size: 28, weight: .black)).monospacedDigit()
+                .font(.brand(28, .black)).monospacedDigit()
                 .foregroundStyle(pasado ? FinPalette.expense : FinPalette.income)
                 .contentTransition(.numericText(value: a.today))
                 .animation(.smooth(duration: 0.5), value: a.today)

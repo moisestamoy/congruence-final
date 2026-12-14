@@ -20,7 +20,7 @@ struct DayDetailsSheet: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(DateFormatter.es("d 'de' MMMM, yyyy").string(from: FinDate.date(date)))
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.brand(18, .bold))
                         .foregroundStyle(Palette.text)
                     Text("Detalles del día").microLabelStyle(Palette.textFaint, size: 9)
                 }
@@ -61,7 +61,7 @@ struct DayDetailsSheet: View {
                 Button { adding = type } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "plus").font(.system(size: 9, weight: .bold))
-                        Text("Agregar").font(.system(size: 10, weight: .bold)).tracking(1).textCase(.uppercase)
+                        Text("Agregar").font(.system(size: 10, weight: .bold))
                     }
                     .foregroundStyle(color)
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -107,7 +107,7 @@ struct DayDetailsSheet: View {
             if tx.isRecurring {
                 HStack(spacing: 3) {
                     Image(systemName: "repeat").font(.system(size: 8, weight: .bold))
-                    Text("Fijo").font(.system(size: 9, weight: .bold)).textCase(.uppercase)
+                    Text("Fijo").font(.system(size: 9, weight: .bold))
                 }
                 .foregroundStyle(FinPalette.recurring)
                 .padding(.horizontal, 6).padding(.vertical, 3)
@@ -118,13 +118,13 @@ struct DayDetailsSheet: View {
             if tx.type == .income, tx.source == .event {
                 let recibido = store.document.config.isReceived(tx.id, on: date)
                 Text(recibido ? "Recibido" : "Por cobrar")
-                    .font(.system(size: 9, weight: .bold)).textCase(.uppercase)
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(recibido ? FinPalette.income : Palette.textMuted)
                     .padding(.horizontal, 6).padding(.vertical, 3)
                     .background((recibido ? FinPalette.income : Palette.textMuted).opacity(0.12), in: Capsule())
             }
             Text((tx.type == .income ? "+" : "-") + Money.format(tx.amount, doc: store.document))
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .font(.system(size: 13, weight: .bold).monospacedDigit())
                 .foregroundStyle(color)
         }
         .padding(12)
@@ -153,7 +153,7 @@ struct PendingIncomeSheet: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Falta cobrar")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.brand(18, .bold))
                         .foregroundStyle(Palette.text)
                     Text("Cuenta como tuyo cuando lo marcas").microLabelStyle(Palette.textFaint, size: 9)
                 }
@@ -207,7 +207,7 @@ struct PendingIncomeSheet: View {
                 }
                 Spacer()
                 Text("+" + Money.format(e.amount, doc: doc))
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .font(.system(size: 13, weight: .bold).monospacedDigit())
                     .foregroundStyle(FinPalette.income.opacity(llego ? 1 : 0.55))
             }
             if llego {
@@ -337,7 +337,7 @@ struct TransactionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(tint)
+                Text(title).font(.brand(18, .bold)).foregroundStyle(tint)
                 if !asksForDateAndType {
                     Text(DateFormatter.es("d 'de' MMMM").string(from: date))
                         .microLabelStyle(Palette.textFaint, size: 9)
@@ -371,7 +371,7 @@ struct TransactionSheet: View {
                 TextField("", text: $amountText, prompt: Text("0,00"))
                     .textFieldStyle(.plain)
                     .fieldKind(.amount)
-                    .font(.system(size: 26, weight: .bold, design: .monospaced))
+                    .font(.brand(26, .bold).monospacedDigit())
                     .foregroundStyle(Palette.text)
                     .padding(.horizontal, 14)
                     .frame(height: 52)
@@ -616,7 +616,7 @@ struct BudgetSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Presupuesto variable").font(.system(size: 18, weight: .bold))
+                Text("Presupuesto variable").font(.brand(18, .bold))
                     .foregroundStyle(FinPalette.income)
                 Text("Para comida, salidas y gastos del día a día, desde \(FinDate.monthTitle(year, month)) en adelante.")
                     .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
@@ -669,8 +669,8 @@ struct BudgetSheet: View {
                 ForEach(Currency.allCases) { c in
                     Button { store.setCurrency(c) } label: {
                         VStack(spacing: 2) {
-                            Text(c.symbol).font(.system(size: 13, weight: .bold, design: .monospaced))
-                            Text(c.rawValue).font(.system(size: 9, weight: .bold)).tracking(0.6)
+                            Text(c.symbol).font(.system(size: 13, weight: .bold).monospacedDigit())
+                            Text(c.rawValue).font(.system(size: 9, weight: .bold))
                         }
                         .foregroundStyle(actual == c ? FinPalette.income : Palette.textMuted)
                         .frame(maxWidth: .infinity, minHeight: 44)

@@ -54,7 +54,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Text("Configuración")
-                    .font(.system(size: isCompact ? 30 : 34, weight: .black))
+                    .font(.brand(isCompact ? 30 : 34, .black))
                     .tracking(-0.8)
                     .foregroundStyle(Palette.text)
 

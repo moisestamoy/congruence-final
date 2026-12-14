@@ -22,8 +22,6 @@ struct FilterLabel: View {
                     }
                     Text(text)
                         .font(.system(size: 10, weight: .bold))
-                        .tracking(1.2)
-                        .textCase(.uppercase)
                 }
                 .foregroundStyle(isSelected ? tint
                                  : hovering ? Palette.textMuted : Palette.textFaint)

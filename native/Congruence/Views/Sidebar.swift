@@ -33,24 +33,26 @@ enum AppSection: String, CaseIterable, Identifiable {
 }
 
 /// El logo: una versión chiquita del anillo. Es la misma idea a otra escala.
+/// El símbolo en chico. Por debajo de 32 pt va el dibujo de un solo
+/// anillo: con tres, los trazos se empastan.
 struct RingMark: View {
     var size: CGFloat = 26
     var color: Color = Palette.accent
 
     var body: some View {
+        let k = size / 64
         ZStack {
-            ForEach(0..<3, id: \.self) { i in
-                Circle()
-                    .stroke(color.opacity(1 - Double(i) * 0.28), lineWidth: size * 0.09)
-                    .frame(width: size - CGFloat(i) * size * 0.3,
-                           height: size - CGFloat(i) * size * 0.3)
+            if size >= 32 {
+                ForEach([(19.0, 4.0), (25.0, 3.0), (29.5, 2.0)], id: \.0) { r, w in
+                    Circle().stroke(color, lineWidth: w * k).frame(width: r * 2 * k, height: r * 2 * k)
+                }
+                RingFace().fill(color, style: FillStyle(eoFill: true)).frame(width: 28 * k, height: 28 * k)
+            } else {
+                Circle().stroke(color, lineWidth: 8 * k).frame(width: 52 * k, height: 52 * k)
+                RingFace().fill(color, style: FillStyle(eoFill: true)).frame(width: 31 * k, height: 31 * k)
             }
-            Circle()
-                .fill(color)
-                .frame(width: size * 0.16, height: size * 0.16)
         }
         .frame(width: size, height: size)
-        .shadow(color: Palette.glow(color, 0.6), radius: size * 0.3)
     }
 }
 

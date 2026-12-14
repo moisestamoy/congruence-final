@@ -58,7 +58,7 @@ struct PillarsCard: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(String(format: "%.1f", pillars.average))
-                            .font(.system(size: 34, weight: .heavy))
+                            .font(.brand(34, .heavy))
                             .monospacedDigit()
                             .foregroundStyle(Palette.text)
                         Text("Equilibrio").microLabelStyle(Palette.accent, size: 9)
@@ -104,11 +104,11 @@ struct NinetyDayCard: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text("\(congruentDays)")
-                        .font(.system(size: 40, weight: .bold))
+                        .font(.brand(40, .bold))
                         .monospacedDigit()
                         .foregroundStyle(Palette.text)
                     Text("/90")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.brand(15, .semibold))
                         .monospacedDigit()
                         .foregroundStyle(Palette.textFaint)
                     Text("días")
@@ -192,7 +192,7 @@ struct BodyCard: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(value)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.brand(26, .bold))
                     .monospacedDigit()
                     .foregroundStyle(color)
                     .contentTransition(.numericText())

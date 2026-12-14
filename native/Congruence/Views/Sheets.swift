@@ -122,7 +122,7 @@ struct HabitEditorSheet: View {
                         ForEach(habitIcons, id: \.self) { option in
                             Button { icon = option } label: {
                                 Text(option)
-                                    .font(.system(size: isCompact ? 24 : 16))
+                                    .font(.brand(isCompact ? 24 : 16))
                                     .frame(maxWidth: isCompact ? .infinity : 34)
                                     .frame(height: isCompact ? 52 : 34)
                                     .background(
@@ -417,15 +417,15 @@ struct SheetShell<Content: View>: View {
         VStack(spacing: 0) {
             ZStack {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.brand(17, .semibold))
                     .foregroundStyle(Palette.text)
                 HStack {
                     Button("Cancelar", action: onCancel)
-                        .font(.system(size: 16))
+                        .font(.brand(16))
                         .foregroundStyle(Palette.textMuted)
                     Spacer()
                     Button(confirmLabel, action: onSave)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.brand(16, .bold))
                         .foregroundStyle(canSave ? Palette.accent : Palette.textFaint)
                         .disabled(!canSave)
                 }
@@ -443,7 +443,7 @@ struct SheetShell<Content: View>: View {
                     if let onDelete {
                         Button(action: onDelete) {
                             Text("Borrar")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.brand(15, .semibold))
                                 .foregroundStyle(Palette.negative)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 48)
@@ -470,7 +470,7 @@ struct SheetShell<Content: View>: View {
     private var desktopBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 17, weight: .bold))
+                .font(.brand(17, .bold))
                 .foregroundStyle(Palette.text)
                 .padding(.bottom, 22)
 

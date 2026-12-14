@@ -468,9 +468,7 @@ struct TodayView: View {
                 .padding(.trailing, 8)
 
             Text("Hábitos")
-                .font(.system(size: 15, weight: .bold))
-                .tracking(1.8)
-                .textCase(.uppercase)
+                .font(.brand(15, .bold))
                 .foregroundStyle(Palette.text)
 
             Spacer(minLength: 8)
@@ -566,10 +564,10 @@ struct TodayView: View {
     private var closeNudge: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Día completo.")
-                .font(.system(size: 14, weight: .semibold, design: .serif))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Palette.text)
             Text("¿Una frase antes de cerrarlo?")
-                .font(.system(size: 13, design: .serif))
+                .font(.system(size: 13))
                 .foregroundStyle(Palette.textMuted)
             HStack(spacing: 14) {
                 Button("Escribir") {
@@ -741,7 +739,7 @@ private struct HomeHero: View {
 
             VStack(alignment: p < 0.5 ? .center : .leading, spacing: 8) {
                 Text(isPaused ? "—" : "\(max(percentage, 0))%")
-                    .font(.system(size: numero, weight: .bold))
+                    .font(.brand(numero, .bold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .foregroundStyle(isPaused ? Palette.textMuted : colors.primary)
@@ -754,7 +752,7 @@ private struct HomeHero: View {
 
             // La frase, sólo cerrada: debajo del número, a la derecha del anillo.
             Text("“La consistencia no es perfección. Es simplemente no rendirse nunca.”")
-                .font(.system(size: 12, weight: .light, design: .serif))
+                .font(.system(size: 12, weight: .regular))
                 .italic()
                 .foregroundStyle(Palette.textFaint)
                 .frame(width: max(0, width - (cx + rC + 22) - margen), alignment: .leading)
@@ -837,7 +835,7 @@ extension TodayView {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Palette.textFaint)
                         Text(num.string(from: dia))
-                            .font(.system(size: 16, weight: .bold)).monospacedDigit()
+                            .font(.brand(16, .bold)).monospacedDigit()
                             .foregroundStyle(elegido ? color : Palette.text)
                         ZStack {
                             Circle().stroke(color.opacity(0.15), lineWidth: 3.5)
@@ -880,7 +878,7 @@ extension TodayView {
     private func pctLabel(_ ring: CGFloat) -> some View {
         VStack(spacing: 1) {
             Text("\(pct)%")
-                .font(.system(size: ring * 0.15, weight: .bold)).monospacedDigit()
+                .font(.brand(ring * 0.15, .bold)).monospacedDigit()
                 .contentTransition(.numericText())
             Text("Estabilidad").microLabelStyle(tone, size: max(7, ring * 0.028))
         }
@@ -906,7 +904,7 @@ extension TodayView {
 
     private var quoteText: some View {
         Text(quote)
-            .font(.system(size: 15, weight: .light, design: .serif)).italic()
+            .font(.brand(15, .regular))
             .multilineTextAlignment(.center)
             .foregroundStyle(Palette.textMuted)
             .padding(.horizontal, 24)
@@ -921,7 +919,7 @@ extension TodayView {
     private var compactHeader: some View {
         HStack(alignment: .center, spacing: 8) {
             Text(isToday ? "Hoy" : "Ese día")
-                .font(.system(size: 34, weight: .black)).tracking(-1)
+                .font(.brand(34, .black)).tracking(-1)
                 .foregroundStyle(Palette.text)
             Spacer()
             if streak > 0 { chip("flame.fill", streak == 1 ? "1 día" : "\(streak) días", .orange) }
