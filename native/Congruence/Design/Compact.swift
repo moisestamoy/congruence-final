@@ -127,7 +127,7 @@ struct PhoneTabBar: View {
         .padding(.horizontal, 14)
         .padding(.bottom, 4)
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: selection.hasPlus)
-        .sensoryFeedback(.impact(weight: .regular), trigger: selection)
+        .sensoryFeedback(.impact(weight: .light), trigger: selection)
         .sensoryFeedback(.selection, trigger: hovered)
         .sensoryFeedback(.impact(weight: .medium), trigger: plusPressed)
         .sheet(isPresented: $startingOver) {

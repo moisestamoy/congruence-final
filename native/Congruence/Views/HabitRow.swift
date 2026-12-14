@@ -111,7 +111,7 @@ struct HabitRow: View {
         .animation(.smooth(duration: 0.3), value: isDone)
         .animation(.easeInOut(duration: 0.8), value: isPaused)
         // Un toque suave al marcar: en el iPhone vibra, en la Mac el trackpad.
-        .sensoryFeedback(.impact(weight: .regular), trigger: isDone)
+        .sensoryFeedback(.impact(weight: .light), trigger: isDone)
         .onChange(of: isDone) { _, hecho in
             guard hecho, !reduceMotion else { return }
             burst = false
