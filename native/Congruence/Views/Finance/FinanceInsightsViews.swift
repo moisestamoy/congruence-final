@@ -304,7 +304,8 @@ struct FinanceWeekPanel: View {
                 if p.count == 3 {
                     WeekBarsChart(month: FinanceEngine.months(from: p[0], p[1], horizon: 2, doc: doc),
                                   start: w.start, end: w.end,
-                                  dailyBudget: FinanceEngine.dailyBudget(doc: doc, on: w.end).rounded(.up))
+                                  dailyBudget: FinanceEngine.dailyBudget(doc: doc, on: w.end).rounded(.up),
+                                  doc: doc)
                         .padding(.top, 16).padding(.bottom, 4)
                 }
                 InsightRow(title: "Día a día", sub: w.spent > w.plan

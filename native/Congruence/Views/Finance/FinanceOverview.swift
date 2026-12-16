@@ -275,23 +275,10 @@ struct FinanceSpending: View {
             OverviewHeader(title: "En qué se va \(DateFormatter.es("MMMM").string(from: FinDate.date(ym + "-01")))",
                            trailing: Text(Money.format(variable + totalFijos, doc: doc)))
 
-            // El día a día: lo gastado frente al presupuesto, con una raya
-            // donde deberías ir a esta altura del mes.
-            HStack(alignment: .firstTextBaseline) {
-                Text("Día a día").font(.system(size: 13)).foregroundStyle(Palette.textMuted)
-                Spacer()
-                if presupuesto > 0 {
-                    Text(Money.format(variable, doc: doc))
-                        .font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(Palette.text)
-                    + Text(" de \(Money.format(presupuesto, doc: doc))")
-                        .font(.system(size: 13)).foregroundColor(Palette.textFaint)
-                }
-            }
-            .padding(.top, 16).padding(.bottom, 8)
+            // El día a día: lo gastado frente al plan, día por día.
             if presupuesto > 0 {
-                SpendPaceChart(month: month, budget: presupuesto)
-                    .padding(.top, 4).padding(.bottom, 12)
+                SpendPaceChart(month: month, budget: presupuesto, doc: doc)
+                    .padding(.top, 16).padding(.bottom, 12)
             }
             if cats.isEmpty {
                 Text("Nada anotado todavía.")
