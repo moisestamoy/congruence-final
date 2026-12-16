@@ -376,13 +376,15 @@ const escritura: any[] = [
     description: "Marca un hábito como cumplido en un día (por defecto hoy; el día empieza a las 5 AM), o lo desmarca con hecho=false. En un hábito de cantidad se pasa el valor. Los hábitos del Diario no se marcan: se cumplen escribiendo.",
     inputSchema: { type: "object", required: ["habito"], properties: {
       habito: { type: "string", description: "Nombre del hábito, o una parte que lo distinga." },
+      id: { type: "string", description: "Id exacto del hábito (opcional; gana sobre el nombre)." },
       fecha: FECHA("hoy"),
       hecho: { type: "boolean", description: "Por defecto true." },
       valor: { type: "number", description: "Solo para hábitos de cantidad: cuánto llevas ese día." },
     } },
     run: (a: any) => escribir("habits_data", (doc) => {
       const activos = (doc.habits || []).filter((h: any) => !h.archived);
-      const h: any = elegir(activos, (x: any) => x.title, a.habito, "el hábito");
+      // La web manda el id exacto; Claude, el nombre.
+      const h: any = (a.id && activos.find((x: any) => x.id === a.id)) || elegir(activos, (x: any) => x.title, a.habito, "el hábito");
       if (h.source === "diary") throw new Error(`"${h.title}" se cumple escribiendo en el Diario; no se marca a mano.`);
       const dia = valida(a.fecha) ? a.fecha : hoyClave();
       if (dia > hoyClave()) throw new Error("ese día todavía no llegó");
@@ -454,9 +456,27 @@ const escritura: any[] = [
       return { anotado_kg: kg, fecha: dia, ...(previo && previo.deleted !== true && typeof previo.kg === "number" ? { antes_kg: previo.kg } : {}) };
     }),
   },
+  {
+    name: "escribir_nota",
+    description: "Agrega una nota al Diario, con la hora de ahora. Si hay un hábito del Diario, ese día queda cumplido.",
+    inputSchema: { type: "object", required: ["texto"], properties: {
+      texto: { type: "string", description: "Lo que se escribe." },
+      titulo: { type: "string", description: "Título (opcional)." },
+    } },
+    run: (a: any) => escribir("tasks_data", (doc) => {
+      const texto = String(a.texto || "").trim();
+      if (!texto) throw new Error("la nota está vacía");
+      if (texto.length > 20_000) throw new Error("la nota es demasiado larga");
+      const ahora = Date.now();
+      const nota = { id: crypto.randomUUID().toUpperCase(), title: String(a.titulo || "").trim(), content: texto,
+        createdAt: ahora, updatedAt: ahora };
+      doc.notes = [...(doc.notes || []), nota];
+      return { anotada: true, titulo: nota.title || null, caracteres: texto.length };
+    }),
+  },
 ];
 
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-api-key, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, GET, OPTIONS, DELETE" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const ok = (id: unknown, result: unknown) => ({ jsonrpc: "2.0", id, result });
 const err = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
@@ -466,9 +486,9 @@ async function manejar(msg: any, puedeEscribir: boolean) {
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, diario y finanzas", version: "1.6.0" },
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, diario y finanzas", version: "1.7.0" },
       instructions: "Datos personales de Congruence. Responde en español neutro. " +
-        (puedeEscribir ? "Puedes marcar hábitos, anotar gastos y anotar el peso: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
+        (puedeEscribir ? "Puedes marcar hábitos, anotar gastos, anotar el peso y escribir notas en el Diario: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
         "Congruence ya no lleva tareas ni recordatorios: eso vive fuera de la app. Los gastos llevan el banco del que salieron. " +
         "Un hábito marcado se_cumple_escribiendo_en_el_diario se cumple solo el día que hay una nota de verdad en el Diario, y cada nota " +
         "puede traer su aterrizaje (un paso, soltarlo, o una frase). Los pilares tienen punto A (dónde estás) y punto B (a dónde vas), y los hábitos pueden servir a uno. " +
@@ -517,14 +537,24 @@ Deno.serve(async (req) => {
   const m = new URL(req.url).pathname.match(/\/([gc])\/([A-Za-z0-9]{32,})\/?$/) || [];
   const enRuta = m[2] || "";
   let es = false;
+  // La web de Congruence entra con la sesión de Supabase del dueño (Authorization: Bearer <jwt>) y escribe.
+  const jwt = !clave && !enRuta ? (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "") : "";
+  let esWeb = false;
+  if (jwt) {
+    try {
+      const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${jwt}` } });
+      esWeb = r.ok && (await r.json())?.id === DUENO;
+    } catch (_) { esWeb = false; }
+  }
   try {
     es = clave ? await rpc("mcp_token_ok", { p: clave })
       : enRuta ? await rpc(m[1] === "c" ? "mcp_token_ok" : "mcp_token_grok_ok", { p: enRuta }) : false;
   } catch (_) { es = false; }
   // 403 y no 401: un 401 hace que Claude intente un inicio de sesión OAuth que este conector no usa
+  es = es || esWeb;
   if (!es) return json({ error: "clave inválida o faltante" }, 403);
   // Escribe la clave de Claude (encabezado o /c/); la de Grok (/g/) solo lee.
-  const puedeEscribir = !!clave || m[1] === "c";
+  const puedeEscribir = !!clave || m[1] === "c" || esWeb;
   if (req.method === "GET") return new Response("Congruence · conector MCP (usa POST)", { status: 405, headers: { ...CORS, Allow: "POST" } });
   if (req.method === "DELETE") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ error: "método no permitido" }, 405);

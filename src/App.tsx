@@ -15,6 +15,7 @@ const StatsPage = lazy(() => import('./features/stats/StatsPage'));
 const PillarsPage = lazy(() => import('./features/pillars/PillarsPage'));
 const CoachPage = lazy(() => import('./features/coach/CoachPage'));
 const DiaryPage = lazy(() => import('./features/diary/DiaryPage'));
+const HoyPage = lazy(() => import('./features/hoy/HoyPage'));
 const OnboardingPage = lazy(() => import('./features/onboarding/OnboardingPage'));
 
 // Una vez pintada la primera pantalla, traemos el resto en segundo plano para
@@ -72,6 +73,7 @@ function App() {
 
                         <Route element={<MainLayout />}>
                             <Route path="/" element={<OnboardingGuard><HabitsPage /></OnboardingGuard>} />
+                            <Route path="/hoy" element={<HoyPage />} />
                             <Route path="/finances" element={<FinancesPage />} />
                             <Route path="/stats" element={<StatsPage />} />
                             <Route path="/pilares" element={<PillarsPage />} />
