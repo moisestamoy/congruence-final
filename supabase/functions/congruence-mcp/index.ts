@@ -486,9 +486,9 @@ async function manejar(msg: any, puedeEscribir: boolean) {
   if (id === undefined || id === null) return null; // notificación (p. ej. notifications/initialized)
   if (method === "initialize") {
     return ok(id, { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "congruence", title: "Congruence · Hábitos, diario y finanzas", version: "1.6.0" },
+      serverInfo: { name: "congruence", title: "Congruence · Hábitos, diario y finanzas", version: "1.7.0" },
       instructions: "Datos personales de Congruence. Responde en español neutro. " +
-        (puedeEscribir ? "Puedes marcar hábitos, anotar gastos y anotar el peso: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
+        (puedeEscribir ? "Puedes marcar hábitos, anotar gastos, anotar el peso y escribir notas en el Diario: hazlo solo cuando te lo pidan, una cosa por llamada, y di después qué quedó anotado. Nada se puede borrar desde aquí. " : "Solo lectura. ") +
         "Congruence ya no lleva tareas ni recordatorios: eso vive fuera de la app. Los gastos llevan el banco del que salieron. " +
         "Un hábito marcado se_cumple_escribiendo_en_el_diario se cumple solo el día que hay una nota de verdad en el Diario, y cada nota " +
         "puede traer su aterrizaje (un paso, soltarlo, o una frase). Los pilares tienen punto A (dónde estás) y punto B (a dónde vas), y los hábitos pueden servir a uno. " +
