@@ -148,6 +148,11 @@ final class SyncService {
     /// La base de finanzas se guarda también en memoria: antes cada bajada
     /// (una por minuto) la leía del disco para compararla.
     private var financesBaseCache: JSONValue?
+    /// La huella de lo último que se adoptó de la nube tal cual. Sólo en
+    /// memoria: al abrir la app la primera bajada compara todo, como antes.
+    private var financesAdoptedHash: String?
+    /// Igual para WHOOP, que trae 90 días y casi nunca cambia de un minuto a otro.
+    private var whoopAdoptedHash: String?
     private var financesBaseLoaded = false
     private func financesBaseValue() -> JSONValue? {
         if !financesBaseLoaded {
@@ -238,6 +243,8 @@ final class SyncService {
         // reiniciar el estado; lo que traiga ya no vale.
         while let enCurso = pullTask { await enCurso.value }
         writeGeneration += 1
+        financesAdoptedHash = nil
+        whoopAdoptedHash = nil
         backupLocalBeforeSignIn()
         habitsPending = false
         habitsLastHash = nil
@@ -389,7 +396,10 @@ final class SyncService {
             applyPillars(row, force: force)
             applyBody(row.stats)
             // WHOOP llega dentro de `stats_data`; la app sólo lo lee.
-            whoop?.adopt(row.stats?["whoop"])
+            if row.whoopHash == nil || row.whoopHash != whoopAdoptedHash {
+                whoop?.adopt(row.stats?["whoop"])
+                whoopAdoptedHash = row.whoopHash
+            }
 
             if habitsPending || financesPending || tasksPending || pillarsPending || bodyPending {
                 await push()
@@ -407,7 +417,7 @@ final class SyncService {
             habitsPending = true   // la nube no tiene hábitos: subimos los locales
             return
         }
-        let hash = Self.hash(remote)
+        let hash = row.habitsHash ?? Self.hash(remote)
         if force || !habitsPending {
             let cambio = force || hash != habitsLastHash || habits.isUntrusted
             habitsLastHash = hash
@@ -429,7 +439,7 @@ final class SyncService {
             tasksPending = true   // la nube no tiene tareas: subimos las locales
             return
         }
-        let hash = Self.hash(remote)
+        let hash = row.tasksHash ?? Self.hash(remote)
         if force || !tasksPending {
             let cambio = force || hash != tasksLastHash || tasks.isUntrusted
             tasksLastHash = hash
@@ -492,10 +502,19 @@ final class SyncService {
                                                  remote: remote, deleted: finances.deletedExpenseIds)
             if merged != finances.document { finances.adoptRemote(merged) }
             financesPending = true
+            financesAdoptedHash = nil
+        } else if !doForce, !finances.isUntrusted, let hash = row.financesHash,
+                  hash == financesAdoptedHash {
+            // La nube no cambió desde la última vez que se adoptó y acá no hay
+            // nada pendiente: no hace falta comparar el documento entero. Es
+            // el caso de casi todas las bajadas de cada minuto.
+            financesLocalEditAt = row.updatedAt
+            financesPending = false
         } else {
             // La base es lo que los dos lados tienen igual: lo recién bajado.
             if financesBaseValue() != remote.json { saveFinancesBase(remote.json) }
             finances.adoptRemote(remote)
+            financesAdoptedHash = row.financesHash
             financesLocalEditAt = row.updatedAt
             financesPending = false
         }
@@ -652,7 +671,7 @@ final class SyncService {
 
     // MARK: - REST
 
-    private struct Row {
+    private struct Row: @unchecked Sendable {
         var habits: HabitsDocument?
         var finances: FinancesDocument?
         var tasks: DiaryDocument?
@@ -660,12 +679,27 @@ final class SyncService {
         var stats: [String: JSONValue]?
         /// `updated_at` en milisegundos (0 si no hay).
         var updatedAt: Double
+        /// Las huellas de lo bajado, calculadas junto con la lectura (fuera
+        /// del hilo de la pantalla): así aplicar no vuelve a codificar todo.
+        var habitsHash: String?
+        var financesHash: String?
+        var tasksHash: String?
+        var whoopHash: String?
     }
 
     private func fetchRow(columns: String) async throws -> Row? {
         let data = try await request("GET", query: "select=\(columns)")
+        // Leer, interpretar, sacar huellas y respaldar es lo más pesado de
+        // cada bajada (una por minuto y al volver a la ventana). Antes corría
+        // en el hilo de la pantalla y se sentía como un tirón; ahora va aparte.
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.parseRow(data)
+        }.value
+    }
+
+    nonisolated private static func parseRow(_ data: Data) throws -> Row? {
         let tLeer = Perf.now()
-        defer { Perf.note("bajada: interpretar y respaldar (\(data.count / 1024) KB)", since: tLeer) }
+        defer { Perf.note("bajada: interpretar y respaldar (\(data.count / 1024) KB, aparte)", since: tLeer) }
         guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let row = rows.first else { return nil }
 
@@ -674,25 +708,32 @@ final class SyncService {
         if let raw = row["habits_data"] as? [String: Any], !raw.isEmpty {
             let json = try JSONSerialization.data(withJSONObject: raw)
             let doc = try JSONDecoder().decode(HabitsDocument.self, from: json)
-            backup(json, name: "habits", hash: Self.hash(doc))
+            let hash = Self.hash(doc)
+            backup(json, name: "habits", hash: hash)
             out.habits = doc
+            out.habitsHash = hash
         }
         if let raw = row["finances_data"] as? [String: Any], !raw.isEmpty {
             let json = try JSONSerialization.data(withJSONObject: raw)
             let doc = try JSONDecoder().decode(FinancesDocument.self, from: json)
-            backup(json, name: "finances", hash: Self.hash(doc))
+            let hash = Self.hash(doc)
+            backup(json, name: "finances", hash: hash)
             out.finances = doc
+            out.financesHash = hash
         }
         if let raw = row["tasks_data"] as? [String: Any], !raw.isEmpty {
             let json = try JSONSerialization.data(withJSONObject: raw)
             let doc = try JSONDecoder().decode(DiaryDocument.self, from: json)
-            backup(json, name: "tasks", hash: Self.hash(doc))
+            let hash = Self.hash(doc)
+            backup(json, name: "tasks", hash: hash)
             out.tasks = doc
+            out.tasksHash = hash
         }
         if let raw = row["stats_data"] as? [String: Any] {
             let json = try JSONSerialization.data(withJSONObject: raw)
             out.stats = try JSONDecoder().decode([String: JSONValue].self, from: json)
             if raw["pillars"] != nil { backup(json, name: "stats", hash: Self.hash(out.stats)) }
+            if let whoop = out.stats?["whoop"] { out.whoopHash = Self.hash(whoop) }
         }
         if let stamp = row["updated_at"] as? String {
             out.updatedAt = (Self.parseISO(stamp)?.timeIntervalSince1970 ?? 0) * 1000
@@ -763,7 +804,7 @@ final class SyncService {
 
     // MARK: - Copias de seguridad
 
-    private func backup(_ json: Data, name: String, hash: String) {
+    nonisolated private static func backup(_ json: Data, name: String, hash: String) {
         let dir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Congruence/backups", isDirectory: true)
@@ -799,7 +840,7 @@ final class SyncService {
         }
     }
 
-    static func hash<T: Encodable>(_ value: T) -> String {
+    nonisolated static func hash<T: Encodable>(_ value: T) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let data = (try? encoder.encode(value)) ?? Data()
@@ -817,7 +858,7 @@ final class SyncService {
     }
 
     /// Postgres devuelve cosas como "2026-07-01T12:42:12.928+00:00".
-    static func parseISO(_ s: String) -> Date? {
+    nonisolated static func parseISO(_ s: String) -> Date? {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = f.date(from: s) { return d }

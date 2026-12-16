@@ -93,18 +93,21 @@ struct TodayView: View {
         // ⌘N crea un hábito; ⌘← y ⌘→ cambian de día; ⌘T vuelve a hoy.
         .background {
             if !showPillars {
-                Button("") { isAddingHabit = true }
-                    .keyboardShortcut("n", modifiers: .command)
-                    .opacity(0)
-                Button("") { shiftDay(-1) }
-                    .keyboardShortcut(.leftArrow, modifiers: .command)
-                    .opacity(0)
-                Button("") { if !isToday { shiftDay(1) } }
-                    .keyboardShortcut(.rightArrow, modifiers: .command)
-                    .opacity(0)
-                Button("") { selectedDate = HabitDay.current() }
-                    .keyboardShortcut("t", modifiers: .command)
-                    .opacity(0)
+                Group {
+                    Button("") { isAddingHabit = true }
+                        .keyboardShortcut("n", modifiers: .command)
+                        .opacity(0)
+                    Button("") { shiftDay(-1) }
+                        .keyboardShortcut(.leftArrow, modifiers: .command)
+                        .opacity(0)
+                    Button("") { if !isToday { shiftDay(1) } }
+                        .keyboardShortcut(.rightArrow, modifiers: .command)
+                        .opacity(0)
+                    Button("") { selectedDate = HabitDay.current() }
+                        .keyboardShortcut("t", modifiers: .command)
+                        .opacity(0)
+                }
+                .onlyInActiveSection()
             }
         }
         // Cambió el día con la app abierta: si estabas en "hoy", sigues en
